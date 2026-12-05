@@ -577,7 +577,7 @@ def lp_check_json(code, tests_json, inputs_json=None):
    * State (progress saved in this browser)
    * ============================================================ */
   const KEY = 'pp-progress-v1';
-  const blank = () => ({ done: {}, quiz: {}, code: {}, prac: {}, cards: {}, mute: false, xp: 0, last: null, streak: { day: null, count: 0 }, name: '' });
+  const blank = () => ({ done: {}, quiz: {}, code: {}, prac: {}, cards: {}, stats: { games: 0, steps: 0, shares: 0, reviews: 0 }, mute: false, xp: 0, last: null, streak: { day: null, count: 0 }, name: '' });
   let S;
   try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = blank(); }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage unavailable */ } };
@@ -587,8 +587,12 @@ def lp_check_json(code, tests_json, inputs_json=None):
   const byId = Object.fromEntries(ALL.map(l => [l.id, l]));
 
   function addXP(n, why) {
+    const before = rankOf(S.xp);
     S.xp += n; save(); updateXP();
     if (why) toast(`+${n} XP · ${why}`);
+    const after = rankOf(S.xp);
+    if (after !== before) { toast(`${after[2]} Rank up! You're now a ${after[1]}!`); confetti(); }
+    checkBadges();
   }
   function touchStreak() {
     const today = new Date().toISOString().slice(0, 10);
@@ -598,6 +602,51 @@ def lp_check_json(code, tests_json, inputs_json=None):
     S.streak.day = today; save();
   }
   const doneCount = () => ALL.filter(l => S.done[l.id]).length;
+
+  /* ============================================================
+   * Ranks, badges and stats: make progress feel like a game
+   * ============================================================ */
+  const RANKS = [[0, 'Rookie Coder', '🥚'], [150, 'Pixel Pusher', '🟦'], [500, 'Sprite Wrangler', '👾'], [1000, 'Loop Legend', '🔁'],
+    [1800, 'Bug Slayer', '🐞'], [2800, 'Level Designer', '🗺️'], [4000, 'Game Maker', '🎮'], [5500, 'Python Master', '🐍']];
+  const rankOf = xp => RANKS.filter(r => xp >= r[0]).pop();
+  const nextRank = xp => RANKS.find(r => r[0] > xp);
+  const labLessons = () => ALL.filter(l => l.lab);
+  const labsDone = () => labLessons().filter(l => S.done[l.id]).length;
+  const BADGES = [
+    ['first-steps', '👣', 'First Steps', 'Finish your first lesson', () => doneCount() >= 1],
+    ['game-on', '🎮', 'Game On', 'Run your first game', () => S.stats.games >= 1],
+    ['modder', '🛠️', 'Modder', 'Finish 3 Game Labs', () => labsDone() >= 3],
+    ['lab-legend', '🧪', 'Lab Legend', 'Finish every Game Lab', () => labsDone() >= labLessons().length],
+    ['bug-squasher', '🐞', 'Bug Squasher', 'Fix the broken game in the Bug Hunt lab', () => !!S.done['lab-bughunt']],
+    ['practice-10', '🏋️', 'Warming Up', 'Finish 10 practice exercises', () => Object.keys(S.prac).length >= 10],
+    ['practice-50', '💪', 'Training Montage', 'Finish 50 practice exercises', () => Object.keys(S.prac).length >= 50],
+    ['streak-3', '🔥', 'On Fire', 'Learn 3 days in a row', () => S.streak.count >= 3],
+    ['streak-7', '☄️', 'Unstoppable', 'Learn 7 days in a row', () => S.streak.count >= 7],
+    ['reviewer', '🧠', 'Memory Master', 'Finish a review round', () => S.stats.reviews >= 1],
+    ['stepper', '🔍', 'Slow Motion', 'Step through a program line by line', () => S.stats.steps >= 1],
+    ['studio', '🎨', 'Studio Owner', 'Make 2 projects in Game Studio', () => !!S.studio && Object.keys(S.studio.projects || {}).length >= 2],
+    ['sharer', '📣', 'Show-off', 'Share a program with a link', () => S.stats.shares >= 1],
+    ['halfway', '⛰️', 'Halfway There', 'Finish half of all the lessons', () => doneCount() >= ALL.length / 2],
+    ['arcade', '🕹️', 'Arcade Builder', 'Finish every Arcade Project', () => ALL.filter(l => l.module.id === 'm18').every(l => S.done[l.id])],
+    ['xp-1000', '⭐', 'Star Student', 'Earn 1,000 XP', () => S.xp >= 1000],
+    ['graduate', '🏆', 'Game Maker', 'Build your own game in the final project', () => !!S.done['final-game']],
+  ];
+  function checkBadges() {
+    const silent = !S.badges;            // first visit after this feature: award quietly, no toast storm
+    S.badges = S.badges || {};
+    let changed = silent;
+    for (const [id, icon, name, , test] of BADGES) {
+      let ok = false; try { ok = test(); } catch (e) { /* not yet */ }
+      if (ok && !S.badges[id]) { S.badges[id] = Date.now(); changed = true; if (!silent) toast(`${icon} Badge unlocked: ${name}!`); }
+    }
+    if (changed) save();
+  }
+  function stat(k) { S.stats[k] = (S.stats[k] || 0) + 1; save(); checkBadges(); }
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const WIN_MSGS = ['🎉 Level complete!', '🏆 Boss defeated! Challenge complete!', '⭐ Flawless victory!', '🚀 Nailed it! Challenge complete!',
+    '💥 Critical hit! Challenge complete!', '🧠 Big brain move. Challenge complete!', '🎮 Achievement unlocked: challenge complete!'];
+  const LOSE_MSGS = [(n, m) => `So close! ${n} of ${m} checks passed. Respawn and try again 💪`, (n, m) => `${n} of ${m} checks passed. Checkpoint reached, keep going!`,
+    (n, m) => `Not quite yet: ${n} of ${m} checks passed. Every bug you fix makes you stronger 🛡️`, (n, m) => `${n} of ${m} checks passed. You're nearly at the boss, don't give up!`];
 
   /* ============================================================
    * Helpers
@@ -614,10 +663,14 @@ def lp_check_json(code, tests_json, inputs_json=None):
     kids.flat().forEach(c => c != null && el.append(c.nodeType ? c : document.createTextNode(c)));
     return el;
   }
-  let toastTimer;
-  function toast(msg) {
-    const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  // Toasts queue up so several (XP, rank up, badge) can show one after another.
+  const toastQ = []; let toastBusy = false;
+  function toast(msg) { toastQ.push(msg); if (!toastBusy) nextToast(); }
+  function nextToast() {
+    const t = $('#toast'), msg = toastQ.shift();
+    if (msg === undefined) { toastBusy = false; t.classList.remove('show'); return; }
+    toastBusy = true; t.textContent = msg; t.classList.add('show');
+    setTimeout(nextToast, toastQ.length ? 1800 : 2600);
   }
   function confetti() {
     const colors = ['#3776ab', '#ffd43b', '#1f8a4c', '#e74c3c', '#9b59b6', '#4b8bbe'];
@@ -762,6 +815,7 @@ def lp_check_json(code, tests_json, inputs_json=None):
   }
 
   function startGame(res, ui) {
+    stat('games');
     stopGame();
     const stage = ui.stage;
     stage.innerHTML = ''; stage.classList.add('show');
@@ -896,7 +950,12 @@ def lp_check_json(code, tests_json, inputs_json=None):
   $('#menuBtn').onclick = () => { sidebar.classList.toggle('open'); $('#scrim').classList.toggle('open'); };
   $('#scrim').onclick = closeMenu;
 
-  function updateXP() { $('#xpPill').textContent = `⭐ ${S.xp} XP`; }
+  function updateXP() {
+    const r = rankOf(S.xp), n = nextRank(S.xp), pill = $('#xpPill');
+    pill.innerHTML = '';
+    pill.append(`${r[2]} ${S.xp} XP`, h('span', { class: 'rank-name' }, ` · ${r[1]}`));
+    pill.title = n ? `${r[1]}: ${n[0] - S.xp} XP until ${n[1]}` : `${r[1]}: the top rank!`;
+  }
   $('#themeBtn').onclick = () => {
     const cur = document.documentElement.getAttribute('data-theme')
       || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -920,7 +979,7 @@ def lp_check_json(code, tests_json, inputs_json=None):
       h('h1', {}, started ? 'Welcome back, coder! 👋' : 'Learn Python from zero'),
       h('p', {}, started
         ? 'Pick up right where you left off. Every bit of practice makes you a better programmer.'
-        : 'No experience needed. Learn by doing: read a short explanation, run real code, then solve a challenge that checks your answer instantly.'),
+        : 'No experience needed. Learn real Python by making games: run code, mod working games in Game Labs, and finish by building your very own game.'),
       h('div', { class: 'row' },
         resume
           ? h('a', { class: 'btn big', href: '#/lesson/' + resume.id }, started ? `▶ Continue: ${resume.title}` : '▶ Start your first lesson')
@@ -935,11 +994,20 @@ def lp_check_json(code, tests_json, inputs_json=None):
     if (!started) {
       c.append(h('h2', { class: 'section-title' }, 'How it works'));
       c.append(h('div', { class: 'steps' },
-        ...[['📖', 'Read', 'Short, friendly explanations with everyday examples. No jargon without an explanation.'],
-          ['▶️', 'Experiment', 'Every code example can be edited and run. Break things! That\'s how you learn.'],
-          ['✅', 'Prove it', 'Answer a quick quiz and solve a coding challenge. Your code is checked instantly.']]
+        ...[['📖', 'Learn', 'Short, friendly explanations, each showing how the idea is used in real games.'],
+          ['🎮', 'Play & mod', 'Every module ends with a Game Lab: a real game you improve with your new skill.'],
+          ['🏆', 'Level up', 'Solve challenges, earn XP, climb the ranks and unlock badges on the way to building your own game.']]
           .map(([n, t, d]) => h('div', { class: 'card' }, h('div', { class: 'num' }, n), h('h3', {}, t), h('p', {}, d)))));
     }
+
+    const rk = rankOf(S.xp), nx = nextRank(S.xp);
+    c.append(h('div', { class: 'card rank-card' },
+      h('div', { class: 'rank-icon' }, rk[2]),
+      h('div', { style: 'flex:1;min-width:200px' },
+        h('div', { class: 'muted', style: 'font-size:12px;font-weight:700;letter-spacing:.06em' }, 'YOUR RANK'),
+        h('h3', { style: 'margin:0 0 6px' }, rk[1]),
+        h('div', { class: 'bar' }, h('span', { style: `width:${nx ? (S.xp - rk[0]) / (nx[0] - rk[0]) * 100 : 100}%` })),
+        h('div', { class: 'muted', style: 'font-size:13.5px;margin-top:4px' }, nx ? `${nx[0] - S.xp} XP until ${nx[2]} ${nx[1]}` : 'You reached the top rank! 🐍'))));
 
     const due = dueKeys().length;
     if (due || doneCount()) {
@@ -963,6 +1031,12 @@ def lp_check_json(code, tests_json, inputs_json=None):
         h('div', { class: 'meta' }, h('span', {}, `${m.lessons.length} lessons`), h('span', {}, done === m.lessons.length ? '✓ Complete' : `${done} done`))));
     });
     c.append(grid);
+    const got = BADGES.filter(b => S.badges && S.badges[b[0]]).length;
+    c.append(h('h2', { class: 'section-title' }, `🏅 Badges (${got} of ${BADGES.length})`));
+    c.append(h('div', { class: 'badge-grid' }, ...BADGES.map(([id, icon, name, desc]) =>
+      h('div', { class: 'badge' + (S.badges && S.badges[id] ? ' got' : ''), title: desc },
+        h('div', { class: 'bi' }, S.badges && S.badges[id] ? icon : '🔒'), h('b', {}, name), h('span', {}, desc)))));
+
     c.append(h('div', { class: 'card progress-tools' },
       h('h3', { style: 'margin:0 0 4px' }, '💾 Your progress'),
       h('p', { class: 'muted', style: 'margin:0 0 12px;font-size:14.5px' }, 'Progress, code and Game Studio projects are saved in this browser on this device. To carry on somewhere else (like another computer), save your progress to a file and load it there.'),
@@ -986,6 +1060,7 @@ def lp_check_json(code, tests_json, inputs_json=None):
       case 'tip': return h('div', { class: 'callout tip' }, h('span', { class: 'ci' }, '💡'), h('div', { html: a }));
       case 'warn': return h('div', { class: 'callout warn' }, h('span', { class: 'ci' }, '⚠️'), h('div', { html: a }));
       case 'key': return h('div', { class: 'callout key' }, h('span', { class: 'ci' }, '🔑'), h('div', { html: '<b>Key points</b><ul>' + a.map(i => `<li>${i}</li>`).join('') + '</ul>' }));
+      case 'game': return h('div', { class: 'callout game' }, h('span', { class: 'ci' }, '🎮'), h('div', { html: '<b>In games:</b> ' + a }));
       case 'analogy': return h('div', { class: 'callout tip' }, h('span', { class: 'ci' }, '🧠'), h('div', { class: 'analogy', html: a }));
       default: return h('div', { html: a });
     }
@@ -1033,7 +1108,8 @@ def lp_check_json(code, tests_json, inputs_json=None):
   function renderChallenge(lesson) {
     const ch = lesson.challenge;
     const wrap = h('div');
-    wrap.append(h('div', { class: 'block-head' }, h('h2', {}, '🏆 Your challenge'), h('span', { class: 'pill' }, '+50 XP')));
+    const reward = lesson.lab ? 75 : 50;
+    wrap.append(h('div', { class: 'block-head' }, h('h2', {}, lesson.lab ? '🎮 Your mission' : '🏆 Your challenge'), h('span', { class: 'pill' }, `+${reward} XP`)));
     const card = h('div', { class: 'card challenge-card' });
     card.append(h('div', { class: 'task', html: ch.task }));
     const saved = S.code[lesson.id];
@@ -1064,9 +1140,9 @@ def lp_check_json(code, tests_json, inputs_json=None):
       } else {
         const allOk = res.results.every(r => r.ok);
         if (allOk) {
-          results.append(h('div', { class: 'banner ok' }, '🎉 Brilliant! Challenge complete!'));
+          results.append(h('div', { class: 'banner ok' }, lesson.lab ? pick(['🎮 Mod complete! Your game just got better.', '🛠️ Game upgraded! Mission complete.', '🕹️ Mission complete! Go and play your improved game.']) : pick(WIN_MSGS)));
           if (!S.done[lesson.id]) {
-            S.done[lesson.id] = true; save(); addXP(50, 'Challenge complete'); touchStreak(); confetti();
+            S.done[lesson.id] = true; save(); touchStreak(); addXP(reward, lesson.lab ? 'Game Lab complete' : 'Challenge complete'); confetti();
             renderSidebar(lesson.id);
           }
           const nxt = ALL[ALL.indexOf(lesson) + 1];
@@ -1076,7 +1152,7 @@ def lp_check_json(code, tests_json, inputs_json=None):
         } else {
           fails++;
           const n = res.results.filter(r => r.ok).length;
-          results.append(h('div', { class: 'banner no' }, `So close! ${n} of ${res.results.length} checks passed. Keep going 💪`));
+          results.append(h('div', { class: 'banner no' }, pick(LOSE_MSGS)(n, res.results.length)));
           if (fails >= 2 && hintsShown < ch.hints.length) results.append(h('p', { class: 'muted' }, 'Stuck? Try the 💡 Hint button.'));
         }
         res.results.forEach(r => results.append(h('div', { class: 'result-item ' + (r.ok ? 'ok' : 'no') },
@@ -1124,7 +1200,7 @@ def lp_check_json(code, tests_json, inputs_json=None):
     if (!l) return pageHome();
     S.last = id; save();
     const c = h('div', { class: 'container' });
-    c.append(h('div', { class: 'crumb' }, `${l.module.icon} Module ${l.mi + 1}: ${l.module.title} · Lesson ${l.li + 1} of ${l.module.lessons.length}`));
+    c.append(h('div', { class: 'crumb' }, `${l.module.icon} Module ${l.mi + 1}: ${l.module.title} · Lesson ${l.li + 1} of ${l.module.lessons.length}`, l.lab ? h('span', { class: 'lab-pill' }, '🎮 Game Lab') : null));
     c.append(h('h1', { class: 'lesson-title' }, l.title));
     c.append(h('div', { class: 'lesson-meta' },
       h('span', {}, `⏱ About ${l.minutes || 10} minutes`),
@@ -1252,6 +1328,7 @@ def lp_check_json(code, tests_json, inputs_json=None):
    * Step-through visualiser
    * ============================================================ */
   async function openStepper(cm, panel, out, stage) {
+    stat('steps');
     stopGame(); stage.classList.remove('show');
     panel.innerHTML = ''; panel.classList.add('show');
     panel.append(h('div', { class: 'step-info' }, 'Recording your program…'));
@@ -1451,10 +1528,11 @@ def lp_check_json(code, tests_json, inputs_json=None):
   function renderPractice(lesson) {
     const items = (window.PRACTICE || {})[lesson.id];
     if (!items || !items.length) return null;
-    const wrap = h('div');
     const done = items.filter((x, i) => S.prac[`${lesson.id}|x|${i}`]).length;
-    wrap.append(h('div', { class: 'block-head' }, h('h2', {}, '🏋️ Practice'), h('span', { class: 'pill' }, `optional · ${done}/${items.length} done`)));
-    wrap.append(h('p', { class: 'muted', style: 'margin-top:-4px' }, 'Short extra exercises to make the new ideas stick. They\'re optional, but the more you practise, the easier the challenge (and everything after it) will be.'));
+    const wrap = h('details', { class: 'prac-details' });
+    wrap.append(h('summary', {}, h('span', { class: 'prac-sum' }, `🏋️ Extra practice: ${items.length} quick exercises`), h('span', { class: 'pill' }, `optional · ${done}/${items.length} done`)));
+    wrap.append(h('p', { class: 'muted' }, 'Want to really nail this before the challenge? These are optional, and each one earns XP.'));
+    wrap.addEventListener('toggle', () => wrap.querySelectorAll('.CodeMirror').forEach(e => e.CodeMirror && e.CodeMirror.refresh()));
     const labels = { predict: '🔮 Predict the output', order: '🧩 Put the lines in order', code: '🔧 Code it' };
     items.forEach((x, i) => {
       const key = `${lesson.id}|x|${i}`;
@@ -1494,6 +1572,7 @@ def lp_check_json(code, tests_json, inputs_json=None):
       if (pos >= queue.length) {
         head.textContent = 'Round complete!';
         const pct = Math.round(firstTry / keys.length * 100);
+        stat('reviews');
         if (firstTry) addXP(firstTry * 2, 'Review');
         touchStreak();
         area.append(h('div', { class: 'card', style: 'text-align:center' },
@@ -1542,6 +1621,7 @@ def lp_check_json(code, tests_json, inputs_json=None):
     const btn = h('button', { class: 'btn', onclick: async () => {
       const link = `${location.href.split('#')[0]}#/play/${encodeURIComponent(getTitle() || 'My program')}/${await packCode(getCode())}`;
       holder.innerHTML = '';
+      stat('shares');
       const input = h('input', { class: 'select', readonly: 'readonly', value: link, 'aria-label': 'Share link', onclick: e => e.target.select() });
       holder.append(h('span', {}, '🔗 Anyone with this link can play your program:'), input,
         h('button', { class: 'btn primary', onclick: () => { navigator.clipboard && navigator.clipboard.writeText(link).then(() => toast('Link copied!'), () => { input.select(); toast('Press Ctrl+C to copy'); }); } }, '📋 Copy'));
@@ -1661,6 +1741,7 @@ def lp_check_json(code, tests_json, inputs_json=None):
    * ============================================================ */
   function route() {
     stopGame();
+    checkBadges();
     const hash = location.hash.replace(/^#\/?/, '');
     const [page, arg, arg2] = hash.split('/');
     let view, nav = page || 'home';
@@ -1706,7 +1787,7 @@ def lp_check_json(code, tests_json, inputs_json=None):
         if (e.error) fails.push({ id: l.id, kind: 'example error', code: b[1].slice(0, 60), err: e.error });
       }
       if (ch.game) {
-        const e = await pyCall('lp_smoke_json', ch.solution, '[]');
+        const e = await pyCall('lp_smoke_json', ch.solution, JSON.stringify(ch.inputs || []));
         if (e.error) fails.push({ id: l.id, kind: 'solution game error', err: e.error });
       }
     }
