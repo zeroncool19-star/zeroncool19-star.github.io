@@ -4,9 +4,10 @@
  * - Fonts from Google: cache first, refreshed in the background.
  * The big Python files are cached the first time the page uses them, so the site works
  * offline from the second visit onwards. */
-const VERSION = 'python-path-v1';
+const VERSION = 'python-path-v2';
+const VENDOR = 'python-path-vendor-pyodide-0.26.4';   // big, versioned files: kept across site updates
 const CORE = [
-  './', 'index.html', 'style.css', 'app.js', 'lessons.js', 'more.js', 'games.js', 'practice.js',
+  './', 'index.html', 'style.css', 'app.js', 'lessons.js', 'more.js', 'games.js', 'practice.js', 'gamify.js',
   'vendor/codemirror/codemirror.js', 'vendor/codemirror/codemirror.css', 'vendor/codemirror/python.js',
   'vendor/codemirror/matchbrackets.js', 'vendor/codemirror/closebrackets.js', 'vendor/codemirror/comment.js',
 ];
@@ -18,15 +19,15 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k.startsWith('python-path-') && k !== VERSION).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('python-path-') && k !== VERSION && k !== VENDOR).map(k => caches.delete(k))))
       .then(() => self.clients.claim()));
 });
 
-async function cacheFirst(req) {
+async function cacheFirst(req, name = VENDOR) {
   const hit = await caches.match(req);
   if (hit) return hit;
   const res = await fetch(req);
-  if (res && (res.ok || res.type === 'opaque')) (await caches.open(VERSION)).put(req, res.clone());
+  if (res && (res.ok || res.type === 'opaque')) (await caches.open(name)).put(req, res.clone());
   return res;
 }
 

@@ -401,3 +401,24 @@ button { font: inherit; }
 .share-box:empty { display: none; }
 .share-box input { flex: 1; min-width: 200px; }
 .progress-tools { margin-top: 40px; }
+
+/* ---------- game-focused extras ---------- */
+.callout.game { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
+.lab-pill { margin-left: 8px; background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 12px; padding: 2px 9px; border-radius: 99px; }
+.rank-name { font-weight: 600; }
+.rank-card { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 18px; }
+.rank-icon { font-size: 42px; width: 64px; height: 64px; display: grid; place-items: center; border-radius: 16px; background: var(--primary-soft); }
+.badge-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.badge { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; text-align: center; display: flex; flex-direction: column; gap: 3px; opacity: .55; }
+.badge.got { opacity: 1; border-color: color-mix(in srgb, var(--accent) 70%, var(--border)); box-shadow: var(--shadow); }
+.badge .bi { font-size: 30px; }
+.badge b { font-size: 14px; }
+.badge span { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
+.prac-details { margin: 34px 0 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 0 18px; }
+.prac-details[open] { padding-bottom: 16px; }
+.prac-details > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 16px 0; font-weight: 700; font-size: 17px; }
+.prac-details > summary::-webkit-details-marker { display: none; }
+.prac-details > summary::after { content: '▸'; margin-left: auto; color: var(--muted); transition: transform .2s; }
+.prac-details[open] > summary::after { transform: rotate(90deg); }
+.prac-details .pill { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--primary-soft); color: var(--primary); }
+@media (max-width: 720px) { .rank-name { display: none; } }

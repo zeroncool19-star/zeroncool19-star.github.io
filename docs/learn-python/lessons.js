@@ -225,6 +225,7 @@ print(7 // 2)   # floor division: divide, then round DOWN -> 3
 print(7 % 2)    # remainder (modulo)  -> 1
 print(2 ** 3)   # power: 2 x 2 x 2   -> 8`],
       ['p', `<code>//</code> and <code>%</code> look strange but they're really useful. (<code>//</code> always rounds <i>down</i>, which matters for negative numbers: <code>-7 // 2</code> is <code>-4</code>.) <code>17 // 5</code> asks "how many whole 5s fit in 17?" (3), and <code>17 % 5</code> asks "what's left over?" (2).`],
+      ['warn', `In Python, <code>%</code> has <b>nothing to do with percentages</b>! It's called the <b>remainder</b> (or <b>modulo</b>) sign. Think of sharing 17 sweets between 5 friends: each gets 3, and <b>2 are left over</b>, so <code>17 % 5</code> is 2. To work out a percentage, use ordinary maths, e.g. 20% of a price is <code>price * 20 / 100</code>.`],
       ['tip', `<code>%</code> is great for checking if a number is even: if <code>number % 2</code> is <code>0</code>, there's no remainder when you divide by 2, so it's even.`],
       ['h', 'Order of operations'],
       ['p', `Python follows the same rules as maths class (BIDMAS/BODMAS): brackets first, then powers, then <code>* /</code>, then <code>+ -</code>.`],
