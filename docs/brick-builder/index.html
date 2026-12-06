@@ -523,7 +523,7 @@
       <div class="btns" style="margin-top:0">
         <button data-gstart="0">🏎 Red Racer</button><button data-gstart="1">🏖 Beach Buggy</button><button data-gstart="2">🛻 Pickup Truck</button>
         <button data-gstart="3">🚤 Speedboat</button><button data-gstart="4">🎣 Fishing Boat</button>
-        <button data-gstart="5">✈ Sky Plane</button><button data-gstart="6">🚁 Chopper</button>
+        <button data-gstart="5">✈ Sky Plane</button><button data-gstart="6">🚁 Chopper</button><button data-gstart="7">✈ Red Arrow Jet</button><button data-gstart="8">✈ Blue Swallow</button>
         <button data-gnew="planebody2x10">➕ New plane</button><button data-gnew="helibody4x6">➕ New helicopter</button>
         <button data-gnew="frame4x10">➕ New car (chassis)</button><button data-gnew="hullmid4x4">➕ New boat (hull)</button>
         <button data-gnew="carbase4x8">Ready-made car base</button><button data-gnew="boathull4x8">Ready-made boat hull</button>
@@ -1960,9 +1960,13 @@ function flowerPatch(x, z, R) {
   const fc = ['Red', 'Yellow', 'White', 'Pink', 'Purple', 'Orange', 'Lavender'], c = fc[Math.floor(R() * fc.length)];
   for (let k = 0; k < 4; k++) put('flower', c, x + Math.floor(R() * 5) - 2, 0, z + Math.floor(R() * 5) - 2);
 }
-function placeDesign(d, x0, z0, yOff = 0) {   // a garage design with its base corner at (x0, z0)
-  const bp = PIECE_BY_ID[d.base];
-  for (const e of d.b) put(e[0], e[1], x0 + bp.W / 2 + e[2], e[3] + yOff, z0 + bp.D / 2 + e[4], e[5]);
+function placeDesign(d, x0, z0, yOff = 0, flip = false) {   // a garage design with its base corner at (x0, z0); flip turns it to face +z
+  const bp = PIECE_BY_ID[d.base], cx = x0 + bp.W / 2, cz = z0 + bp.D / 2;
+  for (const e of d.b) {
+    if (!flip) { put(e[0], e[1], cx + e[2], e[3] + yOff, cz + e[4], e[5]); continue; }
+    const p = PIECE_BY_ID[e[0]]; if (!p) continue; const [w, dd] = dims(p, e[5] | 0);
+    put(e[0], e[1], cx - e[2] - w, e[3] + yOff, cz - e[4] - dd, ((e[5] | 0) + 2) % 4);
+  }
 }
 function genChunk(cx, cz) {
   const list = [];
@@ -1996,7 +2000,7 @@ function genChunk(cx, cz) {
         if (genMobs) genMobs.push({ x: x0 + 30, z: x0 % 2 ? z0 + 34 : z0 + 32, seed: cx * 31 + cz * 17 + worldSeed });
         const cars = STARTERS.filter(d => !PIECE_BY_ID[d.base].boat && !PIECE_BY_ID[d.base].air);
         placeDesign(starterDesign(cars[Math.floor(R() * cars.length)]), x0 + 40, z0 + 36);
-      } else if (R() < 0.07) {
+      } else if (R() < 0.07 && !siteAt(x0 + 32, z0 + 32, 12)) {
         const px = x0 + 32, pz = z0 + 32;
         for (let x = px - 8; x < px + 8; x += 2) for (let z = pz - 8; z < pz + 8; z += 2) {
           const d = Math.hypot(x + 1 - px, z + 1 - pz);
@@ -2739,7 +2743,7 @@ let toastTimer = 0;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600); }
 function updateInfo() {
   const pcx = Math.floor(player.x / CHUNK), pcz = Math.floor(player.z / CHUNK), km = Math.hypot(player.x, player.z) * 0.00053;
-  const here = siteAt(player.x, player.z), SITE_ICON = { town: '🏙 ', village: '🏘 ', airport: '✈ ', port: '⚓ ' };
+  const here = siteAt(player.x, player.z), SITE_ICON = { town: '🏙 ', village: '🏘 ', airport: '✈ ', port: '⚓ ', base: '🔒 ' };
   if (here) visitSite(here);
   if (!car && player.y < -2) stats.deepest = Math.max(stats.deepest, Math.floor(-player.y * 0.53));
   if (!car && !player.fly && player.ground) stats.highest = Math.max(stats.highest, Math.floor(player.y / P));
@@ -3315,10 +3319,12 @@ function analyzeVehicle(parts) {
   let canSteer, canMove = true;
   const air = (roots.find(q => q.p.air) || { p: {} }).p.air;
   if (air) {
-    const wings = parts.filter(q => q.p.wing).length, thrust = has(p => p.eng === 'propeller' || p.eng === 'jet'), rotor = has(p => p.eng === 'rotor');
+    const flatW = (q) => q.p.wing || q.p.cat === 'Plates' || q.p.cat === 'Tiles';
+    const plateWings = parts.filter(q => flatW(q) && q.cx <= -3).length >= 2 && parts.filter(q => flatW(q) && q.cx >= 3).length >= 2;
+    const wings = Math.max(parts.filter(q => q.p.wing).length, plateWings ? 2 : 0), thrust = has(p => p.eng === 'propeller' || p.eng === 'jet'), rotor = has(p => p.eng === 'rotor');
     if (air === 'plane') {
       checks.push([roots.length > 0, 'Plane body', 'Plane body: start with a plane body']);
-      checks.push([wings >= 2, 'Wings', 'Wings: put a Wing on each side of the body']);
+      checks.push([wings >= 2, 'Wings', 'Wings: put a Wing (or a few plates) on each side of the body']);
       checks.push([thrust, 'Engine', 'Engine: add a Propeller or a Jet engine at the front']);
       canMove = thrust; st.top = Math.min(48, 24 + st.power * 4); st.acc = 7 + st.power * 2; st.takeoff = 13;
     } else {
@@ -3804,6 +3810,53 @@ const STARTERS = [
     ['helibody4x6', 'Yellow', -2, 0, -3, 0], ['canopy4x4', 'Clear Glass', -2, 3, -3, 0], ['seat', 'Black', -2, 3, 1, 0],
     ['rotor2x2', 'Dark Grey', -1, 6, 1, 0], ['brick1x6', 'Yellow', 0, 3, 2, 0], ['sweptfin1x3', 'Yellow', 0, 6, 5, 0]] },
 ];
+// ---- Military aircraft for the secret base, built from layers of plates like real brick models
+// Wing rows: each row is {z, d (1 or 2 studs deep), hs (half span)}. The lower layer crosses the middle; the upper layer
+// is staggered over its joins so every plate is held by the one below or above.
+function plateLayers(B, rows, y, colA, colB) {
+  const plate = (x0, x1, z, yy, d, col) => { const L = x1 - x0; if (L <= 0) return;
+    if (d === 1) B.push(L === 1 ? ['plate1x1', col, x0, yy, z, 0] : [`plate1x${L}`, col, x0, yy, z, 1]);
+    else B.push(L === 1 ? ['plate1x2', col, x0, yy, z, 0] : L === 2 ? ['plate2x2', col, x0, yy, z, 0] : [`plate2x${L}`, col, x0, yy, z, 1]); };
+  for (const { z, d, hs } of rows) {
+    if (hs <= 4) plate(-hs, hs, z, y, d, colA(0, z, true, hs));
+    else { plate(-3, 3, z, y, d, colA(0, z, false, hs));
+      for (let a = 3; a < hs; a += 4) { const b = Math.min(hs, a + 4), out = b === hs; plate(a, b, z, y, d, colA((a + b) / 2, z, out, hs)); plate(-b, -a, z, y, d, colA(-(a + b) / 2, z, out, hs)); } }
+    if (colB) for (let a = 1; a < hs; a += 4) { const b = Math.min(hs, a + 4), out = b === hs; plate(a, b, z, y + 1, d, colB((a + b) / 2, z, out, hs)); plate(-b, -a, z, y + 1, d, colB(-(a + b) / 2, z, out, hs)); }
+  }
+  return B;
+}
+const MIL_JET = (() => {   // red and white delta-wing jet with canards
+  const B = [['planebody2x10', 'Red', -1, 0, -5, 0]];
+  const rows = [[-8, 5], [-6, 3], [-4, 4], [-2, 6], [0, 7], [2, 9], [4, 10], [6, 11], [8, 1]].map(([z, hs]) => ({ z, d: 2, hs }));
+  plateLayers(B, rows, 3, (x, z, out, hs) => z === -8 ? 'Dark Grey' : hs <= 1 ? 'Red' : out && z >= 2 ? 'Red' : 'White',
+    (x, z, out) => z === -8 ? 'Dark Grey' : (out && z >= 4) || (z === 0 && Math.abs(x) > 4) ? 'Red' : 'White');
+  B.push(['nosecone2x3', 'Black', -1, 4, -10, 0], ['brick2x2', 'Red', -1, 4, -7, 0], ['seat', 'Black', -1, 4, -5, 0], ['canopy2x4', 'Clear Glass', -1, 7, -7, 0],
+    ['fuselage2x4', 'Red', -1, 4, -3, 0], ['fuselage2x4', 'Red', -1, 4, 1, 0], ['jet2x4', 'Light Grey', -1, 4, 5, 0], ['finplate2x4', 'Red', -1, 9, 1, 0]);
+  return { name: 'Red Arrow Jet', base: 'planebody2x10', b: B };
+})();
+const MIL_FIGHTER = (() => {   // sky-blue propeller fighter with rounded wings
+  const B = [['planebody2x10', 'Sky Blue', -1, 0, -5, 0]];
+  const rows = [{ z: -9, d: 2, hs: 1 }, { z: -7, d: 2, hs: 1 }, ...[[-5, 4], [-4, 7], [-3, 9], [-2, 10], [-1, 11], [0, 11], [1, 10], [2, 9], [3, 7], [4, 4]].map(([z, hs]) => ({ z, d: 1, hs })),
+    { z: 5, d: 2, hs: 1 }, { z: 7, d: 2, hs: 5 }, { z: 9, d: 1, hs: 4 }, { z: 10, d: 1, hs: 2 }];
+  plateLayers(B, rows, 3, () => 'Sky Blue', () => 'Sky Blue');
+  B.push(['propeller2x1', 'Black', -1, 4, -9, 0], ['fuselage2x4', 'Sky Blue', -1, 4, -8, 0], ['seat', 'Dark Grey', -1, 4, -4, 0], ['brick2x2', 'Sky Blue', -1, 4, -2, 0],
+    ['canopy2x4', 'Clear Glass', -1, 7, -4, 0], ['fuselage2x4', 'Sky Blue', -1, 4, 0, 0], ['fuselage2x4', 'Sky Blue', -1, 4, 4, 0], ['tailcone2x3', 'Sky Blue', -1, 4, 8, 0],
+    ['finplate2x4', 'Sky Blue', -1, 9, 4, 0]);
+  return { name: 'Blue Swallow', base: 'planebody2x10', b: B };
+})();
+const MIL_BOMBER = (() => {   // giant grey bomber with six pusher propellers and orange tips
+  const B = [['planebody2x10', 'Light Grey', -1, 0, -5, 0]], rows = [];
+  for (let z = -16; z < 18; z += 2) rows.push({ z, d: 2, hs: z >= -4 && z < 4 ? 24 : z >= 12 && z < 16 ? (z === 12 ? 9 : 7) : 1 });
+  const tip = (x, z) => Math.abs(x) > 18 || z >= 12 ? 'Orange' : 'Light Grey';
+  plateLayers(B, rows, 3, (x, z) => x === 0 ? 'Light Grey' : tip(x, z), (x, z) => tip(x, z));
+  B.push(['nosecone2x3', 'Light Grey', -1, 4, -16, 0], ['seat', 'Black', -1, 4, -13, 0], ['brick2x2', 'Light Grey', -1, 4, -11, 0], ['canopy2x4', 'Clear Glass', -1, 7, -13, 0]);
+  for (let z = -9; z < 15; z += 4) B.push(['fuselage2x4', 'Light Grey', -1, 4, z, 0]);
+  B.push(['tailcone2x3', 'Light Grey', -1, 4, 15, 0], ['finplate2x4', 'Orange', -1, 9, 11, 0]);
+  for (const x of [6, 11, 16]) for (const sx of [x, -x - 2]) B.push(['fuselage2x4', 'Light Grey', sx, 5, -1, 0], ['propeller2x1', 'Black', sx, 5, 3, 2]);
+  return { name: 'Grey Giant Bomber', base: 'planebody2x10', b: B };
+})();
+const recolor = (st, map, name) => ({ name, base: st.base, b: st.b.map(e => [e[0], map[e[1]] || e[1], ...e.slice(2)]) });
+STARTERS.push(MIL_JET, MIL_FIGHTER);
 function starterDesign(st) { return { name: st.name, base: st.base, b: st.b.map(e => [...e]) }; }
 function loadMyCars() { try { const v = JSON.parse(localStorage.getItem(GARAGE_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
 function saveMyCars(list) { try { localStorage.setItem(GARAGE_KEY, JSON.stringify(list)); } catch (e) { toast('Could not save (storage full?)'); } }
@@ -4515,7 +4568,7 @@ function drawMap() {
     if (Math.abs(x) > WORLD || Math.abs(z) > WORLD) col = '#2a86c9';
     else if (waterAt(Math.floor(x / BLK), Math.floor(z / BLK))) col = '#3d8fd1';
     else if (emptyWorld) col = '#6dbb4f';
-    else if (siteKnown(siteAt(x, z))) col = { town: '#b8ab9b', village: '#c7bb9f', airport: '#a3a8ae', port: '#a99f8f' }[siteAt(x, z).type];
+    else if (siteKnown(siteAt(x, z))) col = { town: '#b8ab9b', village: '#c7bb9f', airport: '#a3a8ae', port: '#a99f8f', base: '#6f7a5a' }[siteAt(x, z).type];
     else if (hillLevels(Math.floor(x / 8), Math.floor(z / 8)) > 0) { const hl = hillLevels(Math.floor(x / 8), Math.floor(z / 8)); col = hl >= 10 ? '#f4f6f8' : hl >= 5 ? '#8d9096' : biomeAt(Math.floor(x / CHUNK), Math.floor(z / CHUNK)) === 'desert' ? '#d4b062' : '#55894a'; }
     else { const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK); col = inVillage(cx, cz) ? '#9bd27a' : MAP_BIOME[biomeAt(cx, cz)] || '#6dbb4f'; }
     const span = k * cell / 2, road = (v) => Math.floor((v + span + 4) / 1024 - 1e-9) > Math.floor((v - span - 4) / 1024);
@@ -4528,10 +4581,10 @@ function drawMap() {
     g.fillStyle = col; g.beginPath(); g.arc(px, py - 8, 7, 0, Math.PI * 2); g.fill(); g.beginPath(); g.moveTo(px - 5, py - 5); g.lineTo(px + 5, py - 5); g.lineTo(px, py + 3); g.fill();
     g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 3; g.strokeText(label, px, py - 18); g.fillText(label, px, py - 18); };
   pin(2, 1, '🏠 Home', '#ffcf33');
-  const SI = { town: '🏙', village: '🏘', airport: '✈', port: '⚓' };
+  const SI = { town: '🏙', village: '🏘', airport: '✈', port: '⚓', base: '🔒' };
   for (const st of allSites().values()) {
     if (!siteKnown(st) || st.type === 'airport' || st.type === 'port') continue;
-    const c = siteSpot(st); if (st.type !== 'village' || k <= 16) pin(c[0], c[1], SI[st.type] + ' ' + st.name, st.type === 'village' ? '#9c8a6a' : '#7c5cff');
+    const c = siteSpot(st); if (st.type !== 'village' || k <= 16) pin(c[0], c[1], SI[st.type] + ' ' + st.name, st.type === 'village' ? '#9c8a6a' : st.type === 'base' ? '#5a6b3a' : '#7c5cff');
   }
   for (const st of allSites().values()) {   // the airport and port: a pin, or an arrow at the edge pointing the way
     if (st.type !== 'airport' && st.type !== 'port') continue;
@@ -4553,9 +4606,9 @@ function drawMap() {
   $('mapGo').classList.toggle('hidden', !mapPick);
 }
 function refreshMarks() {
-  const SI = { town: '🏙', village: '🏘', airport: '✈', port: '⚓' };
+  const SI = { town: '🏙', village: '🏘', airport: '✈', port: '⚓', base: '🔒' };
   const dist = (st) => Math.hypot(st.X - player.x, st.Z - player.z), all = [...allSites().values()];
-  const near = [...all.filter(st => st.type === 'airport' || st.type === 'port'), ...all.filter(st => (st.type === 'town' || st.type === 'village') && siteKnown(st)).sort((a, b) => dist(a) - dist(b)).slice(0, 6)];
+  const near = [...all.filter(st => st.type === 'airport' || st.type === 'port'), ...all.filter(st => (st.type === 'town' || st.type === 'village' || st.type === 'base') && siteKnown(st)).sort((a, b) => dist(a) - dist(b)).slice(0, 6)];
   const here = siteAt(player.x, player.z), races = car && !car.air ? all.filter(st => siteKnown(st) && !(here && here.i === st.i && here.j === st.j) && dist(st) < 9000).sort((a, b) => dist(a) - dist(b)).slice(0, 5) : [];
   $('mapMarks').innerHTML = races.map(st => `<button data-race="${st.i},${st.j}" class="primary">🏁 Race to ${escapeHtml(st.name)}</button>`).join('') + near.map(st => `<button data-site="${st.i},${st.j}">${SI[st.type]} ${escapeHtml(st.name)}</button>`).join('') +
     (marks.length ? marks.map((m, i) => `<button data-mk="${i}">📍 ${escapeHtml(m.n)}</button>`).join('') : '<span style="font-size:12px;color:var(--muted)">Tap a place to go there. Mark spots with 📍 to find them again.</span>');
@@ -5265,10 +5318,12 @@ let siteCache = null, siteSeed = null;
 // Towns and villages only appear on the map once you have been there; the airport and port are always shown.
 let visitedSites = new Set();
 const siteKnown = (st) => st && (st.type === 'airport' || st.type === 'port' || visitedSites.has(st.i + ',' + st.j));
-const siteSpot = (st) => st.type === 'port' ? [st.X + st.ax * (st.S - 40) + st.px * 60, st.Z + st.az * (st.S - 40) + st.pz * 60] : st.type === 'airport' ? [st.X + 240, st.Z + 110] : [st.X, st.Z];
+const siteSpot = (st) => st.type === 'base' ? [st.X + 260, st.Z + 150] : st.type === 'port' ? [st.X + st.ax * (st.S - 40) + st.px * 60, st.Z + st.az * (st.S - 40) + st.pz * 60] : st.type === 'airport' ? [st.X + 240, st.Z + 110] : [st.X, st.Z];
 function visitSite(st) {
   const k = st.i + ',' + st.j; if (visitedSites.has(k)) return;
-  visitedSites.add(k); if (st.type === 'town' || st.type === 'village') toast(`🗺 You found ${st.name}! It is now on your map`); saveSoon();
+  visitedSites.add(k); if (st.type === 'town' || st.type === 'village') toast(`🗺 You found ${st.name}! It is now on your map`);
+  if (st.type === 'base') { toast(`🔒 You found ${st.name}, a secret military base! Hop in a jet`); sfx('pop'); }
+  saveSoon();
 }
 function dryBox(x0, z0, x1, z1, step = 32) {
   for (let x = x0; x <= x1; x += step) for (let z = z0; z <= z1; z += step) if (waterAt(Math.floor(x / BLK), Math.floor(z / BLK))) return false;
@@ -5315,6 +5370,10 @@ function allSites() {
         map.set(k, { type, i, j, X, Z, name: nm, box: [X - boxR, Z - boxR, X + boxR, Z + boxR] }); used.add(k); placed.push([i, j]); break;
       } });
     pick('town', CITY_NAMES, 4, 124, 128); pick('village', VILLAGE_NAMES, 2, 64, 72);
+    // the secret military base: a dry crossroads a few kilometres out, away from everything else
+    for (const [d, i, j] of list) { if (d < 3 || used.has(i + ',' + j) || !farFrom(i, j, 2)) continue;
+      const X = i * 1024, Z = j * 1024; if (!dryBox(X + 16, Z + 16, X + 520, Z + 304)) continue;
+      map.set(i + ',' + j, { type: 'base', i, j, X, Z, name: 'Base Omega', box: [X + 8, Z + 8, X + 524, Z + 308] }); used.add(i + ',' + j); placed.push([i, j]); break; }
   }
   siteCache = map; siteSeed = worldSeed; planCache.clear(); mineCache.clear(); mineChunkCache.clear();
   return map;
@@ -5328,7 +5387,7 @@ const siteOverlaps = (s, x0, z0, x1, z1) => s && x0 < s.box[2] && x1 > s.box[0] 
 // ---------------------------------------------------------------- building helpers
 // A box building from wall panels and windows. W must be a multiple of 4 and D one more than a multiple of 4 plus 1 (4k+2).
 function buildBlock(x0, z0, W, D, storeys, col, o = {}) {
-  const seg = (i, s) => (o.alt ? (i + s) % 2 === 0 : true) ? 'gwindow4' : 'panel1x4x3', door = Math.floor(W / 8);
+  const seg = (i, s) => o.solid ? 'panel1x4x3' : (o.alt ? (i + s) % 2 === 0 : true) ? 'gwindow4' : 'panel1x4x3', door = Math.floor(W / 8);
   for (let s = 0; s < storeys; s++) {
     const y = s === 0 ? 0 : 12 + (s - 1) * 9;
     for (const [z, front] of [[z0 + D - 1, true], [z0, false]]) for (let i = 0; i < W / 4; i++) {
@@ -5408,7 +5467,53 @@ function sitePlan(s) {
     for (let n = 0; n < 3; n++) add(X + 60 + n * 34, Z + 104, () => placeDesign(starterDesign(STARTERS.find(d => d.base === 'planebody2x10')), X + 60 + n * 34, Z + 104, 1));
     add(X + 150, Z + 136, () => { put('plate8x8', 'Yellow', X + 146, 1, Z + 132); placeDesign(starterDesign(STARTERS.find(d => d.base === 'helibody4x6')), X + 148, Z + 133, 2); });
     add(X + 30, Z + 80, () => put('flag', 'Orange', X + 30, 0, Z + 80));
+    { const bs = [...allSites().values()].find(t => t.type === 'base');
+      if (bs) { const dx = bs.X + 260 - X, dz = bs.Z + 150 - Z, km = Math.max(1, Math.round(Math.hypot(dx, dz) * 0.00053)), ang = (Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360;
+        const dir = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(ang / 45) % 8];
+        add(X + 20, Z + 90, () => { put('tall2x2x9', 'Dark Grey', X + 20, 0, Z + 90); signOn(X + 20, 9, Z + 90, 0, `NO FLY ZONE ${km}KM ${dir}`, 'Red'); }); } }
     for (let n = 0; n < 2; n++) add(X + 190 + n, Z + 130, () => { if (genMobs) genMobs.push({ x: X + 196 + n * 10, z: Z + 130, seed: s.i * 1000 + s.j * 43 + n }); });
+  } else if (s.type === 'base') {
+    // perimeter fence (two high), with a gate on the west side facing the road
+    for (let a = 16; a < 512; a += 4) for (const b of [16, 300]) add(X + a, Z + b, () => { put('fence1x4', 'Dark Grey', X + a, 0, Z + b); put('fence1x4', 'Dark Grey', X + a, 3, Z + b); });
+    for (let b = 20; b < 300; b += 4) for (const a of [16, 511]) { if (a === 16 && b >= 100 && b < 116) continue;
+      add(X + a, Z + b, () => { put('fence1x4', 'Dark Grey', X + a, 0, Z + b, 1); put('fence1x4', 'Dark Grey', X + a, 3, Z + b, 1); }); }
+    for (const a of [128, 256, 384]) { add(X + a, Z + 16, () => signOn(X + a, 6, Z + 16, 2, 'KEEP OUT', 'Yellow')); add(X + a, Z + 300, () => signOn(X + a, 6, Z + 300, 0, 'KEEP OUT', 'Yellow')); }
+    for (const b of [60, 200]) add(X + 511, Z + b, () => signOn(X + 511, 6, Z + b, 1, 'KEEP OUT', 'Yellow'));
+    for (const b of [96, 116]) add(X + 14, Z + b, () => { put('tall2x2x9', 'White', X + 14, 0, Z + b); put('brick2x2', 'Red', X + 14, 9, Z + b); put('light2x2', 'Red', X + 14, 12, Z + b); });
+    add(X + 9, Z + 118, () => { put('tall2x2x9', 'Dark Grey', X + 9, 0, Z + 118); signOn(X + 9, 9, Z + 118, 3, 'TOP SECRET', 'Red'); });
+    for (let a = 4; a < 36; a += 8) add(X + a, Z + 104, () => put('road8', 'Dark Grey', X + a, 0, Z + 104));
+    add(X + 24, Z + 120, () => { buildBlock(X + 24, Z + 120, 12, 10, 1, 'Dark Green', { alt: true, roof: 'Dark Grey', trim: 'Tan' }); signOn(X + 31, 5, Z + 130, 0, 'GUARD', 'Yellow'); });
+    // camouflaged hangars, the command bunker and a radar dome
+    const crates = (x, z) => { for (let k = 0; k < 3; k++) put('brick4x6', k % 2 ? 'Dark Green' : 'Tan', x, k * 3, z); put('round2x2', 'Dark Grey', x + 6, 0, z); put('round2x2', 'Dark Grey', x + 6, 3, z); put('round2x2', 'Dark Green', x + 6, 0, z + 3); };
+    [48, 120, 192].forEach((a, n) => {
+      add(X + a, Z + 24, () => buildBlock(X + a, Z + 24, 56, 50, 3, 'Dark Green', { open: true, solid: true, roof: 'Dark Green', trim: 'Tan' }));
+      if (n < 2) add(X + a + 6, Z + 30, () => { crates(X + a + 6, Z + 30); crates(X + a + 40, Z + 30); });
+      else add(X + a + 24, Z + 40, () => {   // what is in hangar 3? a flying saucer prototype
+        put('brick2x2', 'Dark Grey', X + a + 27, 0, Z + 43); put('plate8x8', 'Light Grey', X + a + 24, 3, Z + 40); put('plate4x4', 'Light Grey', X + a + 26, 4, Z + 42); put('dome4x4', 'Green Glass', X + a + 26, 5, Z + 42);
+        for (const [i, j] of [[0, 0], [7, 0], [0, 7], [7, 7]]) put('light1x1', 'Lime', X + a + 24 + i, 4, Z + 40 + j);
+        signOn(X + a + 27, 0, Z + 53, 0, 'PROJECT X', 'Green'); });
+    });
+    add(X + 264, Z + 24, () => { const top = buildBlock(X + 264, Z + 24, 40, 34, 2, 'Tan', { alt: true, roof: 'Dark Grey', trim: 'Dark Green' }); signOn(X + 282, 12, Z + 58, 0, 'COMMAND', 'Dark Green'); put('flag', 'Dark Green', X + 284, top, Z + 40); });
+    const tower = (x, z, top) => { for (const [i, j] of [[0, 0], [3, 0], [0, 3], [3, 3]]) { put('tall1x1x15', 'Dark Grey', x + i, 0, z + j); put('tall1x1x15', 'Dark Grey', x + i, 15, z + j); }
+      put('plate4x4', 'Dark Grey', x, 30, z); top(); };
+    add(X + 320, Z + 30, () => tower(X + 320, Z + 30, () => put('dome4x4', 'White', X + 320, 31, Z + 30)));
+    for (const [a, b] of [[20, 20], [504, 20], [20, 292], [504, 292]]) add(X + a, Z + b, () => tower(X + a, Z + b, () => {
+      put('railing1x4', 'Dark Grey', X + a, 31, Z + b); put('railing1x4', 'Dark Grey', X + a, 31, Z + b + 3); put('light2x2', 'Yellow', X + a + 1, 31, Z + b + 1); }));
+    // the apron and a long, wide runway
+    for (let a = 36; a < 484; a += 8) for (let b = 76; b < 140; b += 8) add(X + a, Z + b, () => put('road8', 'Light Grey', X + a, 0, Z + b));
+    for (let a = 24; a < 504; a += 8) for (let b = 140; b < 204; b += 8) add(X + a, Z + b, () => put('road8', 'Dark Grey', X + a, 0, Z + b));
+    for (let a = 40; a < 488; a += 16) add(X + a, Z + 171, () => put('tile1x8', 'White', X + a, 1, Z + 171, 1));
+    for (let a = 28; a < 504; a += 16) { add(X + a, Z + 141, () => put('light1x1', 'Blue', X + a, 1, Z + 141)); add(X + a, Z + 202, () => put('light1x1', 'Blue', X + a, 1, Z + 202)); }
+    // the aircraft, lined up on the apron facing the runway
+    for (const a of [66, 96, 300]) add(X + a - 1, Z + 105, () => placeDesign(MIL_JET, X + a - 1, Z + 105, 1, true));
+    add(X + 129, Z + 105, () => placeDesign(MIL_FIGHTER, X + 129, Z + 105, 1, true));
+    add(X + 399, Z + 105, () => placeDesign(MIL_BOMBER, X + 399, Z + 105, 1, true));
+    add(X + 200, Z + 100, () => placeDesign(recolor(STARTERS[2], { Blue: 'Dark Green', White: 'Tan', Red: 'Dark Green' }, 'Army Truck'), X + 200, Z + 100, 1, true));
+    add(X + 116, Z + 228, () => { put('plate8x8', 'Dark Grey', X + 116, 0, Z + 228); placeDesign(recolor(STARTERS[6], { Yellow: 'Dark Green' }, 'Army Chopper'), X + 118, Z + 229, 1); });
+    // a fighter on a display stand, flying over green cliffs
+    add(X + 52, Z + 242, () => { put('plate16x16', 'Blue', X + 52, 0, Z + 242); put('brick8x8', 'White', X + 56, 1, Z + 246); put('brick8x8', 'Green', X + 56, 4, Z + 246);
+      put('column2x2x4', 'Black', X + 59, 7, Z + 249); put('column2x2x4', 'Black', X + 59, 19, Z + 249); placeDesign(MIL_FIGHTER, X + 59, Z + 245, 29); signOn(X + 59, 0, Z + 240, 2, 'BLUE SWALLOW', 'Blue'); });
+    for (let n = 0; n < 3; n++) add(X + 40 + n, Z + 132, () => { if (genMobs) genMobs.push({ x: X + 40 + n * 8, z: Z + 132, seed: s.i * 1000 + s.j * 53 + n }); });
   } else if (s.type === 'port') {
     const { ax, az, px, pz, S } = s, at = (u, v) => [X + u * ax + v * px, Z + u * az + v * pz];
     // lay a rectangle given in port coordinates (u along the road toward the water, v sideways) as world plates
@@ -5508,7 +5613,7 @@ function updateCompass(dt) {
     compassT = 1;
     compassPins = [[2, 1, '🏠']];
     compassPins[0][3] = 'Home';
-    for (const st of allSites().values()) if (siteKnown(st)) { const [x, z] = siteSpot(st); compassPins.push([x, z, { town: '🏙', village: '🏘', airport: '✈', port: '⚓' }[st.type], st.name]); }
+    for (const st of allSites().values()) if (siteKnown(st)) { const [x, z] = siteSpot(st); compassPins.push([x, z, { town: '🏙', village: '🏘', airport: '✈', port: '⚓', base: '🔒' }[st.type], st.name]); }
     for (const m of marks) compassPins.push([m.x, m.z, '📍', m.n]);
     if (mapPick) compassPins.push([mapPick.x, mapPick.z, '🔷', 'Teleport spot']);
     { const st = storyNow(); if (st) { const [x, z] = siteSpot(st.site); compassPins.push([x, z, '📖', 'Story: ' + st.site.name]); } }
@@ -6612,7 +6717,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 frame();
-window.__game = { openInv, updateWeather, homesteadChunk, get rainStop() { return rainStop; }, opts, applyOpts, moodNow, get outGain() { return outGain; }, footstep, splash, updateAmbient, boxAction, toggleMirror, get mirror() { return mirror; }, useLift, liftUnder, get liftRide() { return liftRide; }, get animBricks() { return animBricks; }, findBrick, get stats() { return stats; }, get achDone() { return achDone; }, xpTotal, levelOf, storySteps, storyNow, get storyIdx() { return storyIdx; }, set storyIdx(v) { storyIdx = v; }, storyCheck, startCityRace, get cityRace() { return cityRace; }, openAch, checkGoals, record, undo, digBlock, mp, hostGame, joinGame, leaveGame, openMp, openChat, camera, raycaster, get pickables() { refreshPickables(); return pickables; }, scene, openDesigner, closeDesigner, registerCustom, get customPieces() { return customPieces; }, get dz() { return dz; }, dzRefresh, openDeco, closeDeco, get padIdx() { return padIdx; }, setPiece: (id) => { hotbar[slot] = id; freshRot(); refreshUI(); }, setRot: (r) => { rot = r; rotRel = (r - faceBase() + 4) % 4; }, faceBase, turnBrick, get rot() { return rot; }, nextFlight, get visitedSites() { return visitedSites; }, siteKnown, mineTunnel, hillLevels, stepPlayer: (dt) => updatePlayer(dt), allSites, siteAt, sitePlan, mineInCell, mineSetChunk, mineOpen, rangeLevels, MINE_LEN, renderer, get batches() { return batches; }, get trailer() { return trailer; }, hookTrailer, get race() { return race; }, updateRace, raceTrackItems, toggleOpen, useTarget, get fuel() { return fuel; }, set fuel(v) { fuel = v; }, isAirborne, STARTERS, get target() { return target; }, hillLevels, coarseAt, get coarse() { return coarse; }, get mobs() { return mobs; }, updateMobs, openChest, brickLoot, craft, get unlocked() { return unlocked; }, refreshCraft, get stats() { return stats; }, get quest() { return quest; }, questStart, questProgress, talk, closeTalk, get nearVillager() { return nearVillager; }, setWeather, get wet() { return wet; }, set wet(v) { wet = v; }, cycleWeatherMode, buriedTreasure, topSolidAt, solidAt, repaint, copyStructure, setClip, get clip() { return clip; }, pasteTarget, pasteAction, setSignText, toCode, fromCode, openMap, closeMap, teleportTo, get mapOpen() { return mapOpen; }, setPhoto, takePhoto, cycleDayMode, get dayMode() { return dayMode; }, get timeOfDay() { return timeOfDay; }, set timeOfDay(v) { timeOfDay = v; }, get night() { return night; }, startTutorial, get tut() { return tut; }, undo, redo, refreshBlueprints, loadBlueprints, askText, closeText, get tool() { return tool; }, placeAction, setLastPlaced: (b) => { lastPlaced = b; stackAxis = stackAxisNow(); }, setFly, cycleFly, removeAction, cycleStackDir, stackAction, get stackDir() { return stackDir; }, lampPool, updateLamps, toggleNight, gTarget, analyzeVehicle, startGuide, guidePlaceStep, get gGuide() { return gGuide; }, collectCar, digBlock, isOpen, waterAt, toolAction, toolTarget, setTool, chopTree, get res() { return res; }, get dug() { return dug; }, boatFits, get chunks() { return chunks; }, biomeAt, updateChunks, get removedGen() { return removedGen; }, supported, carStats, get gStats() { return gStats; }, setGarageEngine, get puffs() { return puffs; }, openGarage, closeGarage, get ws() { return ws; }, gTarget, gPlaceAction, mixDesign, spawnDesign, wsDesign, loadMyCars, get car() { return car; }, keys, stepCar: (dt) => updateCar(dt), toggleCar, nearestCar, planPark, serialize, openChar, closeChar, toggleView, get thirdPerson() { return thirdPerson; }, charCfg: () => charCfg, player, bricks, addBrick, clearWorld, PIECES, PIECE_BY_ID, generateWorld, computeTarget, canPlace, collides };
+window.__game = { MIL_JET, MIL_FIGHTER, MIL_BOMBER, placeDesign, visitSite, enterCar, collectCar, get visitedSitesSet() { return visitedSites; }, openInv, updateWeather, homesteadChunk, get rainStop() { return rainStop; }, opts, applyOpts, moodNow, get outGain() { return outGain; }, footstep, splash, updateAmbient, boxAction, toggleMirror, get mirror() { return mirror; }, useLift, liftUnder, get liftRide() { return liftRide; }, get animBricks() { return animBricks; }, findBrick, get stats() { return stats; }, get achDone() { return achDone; }, xpTotal, levelOf, storySteps, storyNow, get storyIdx() { return storyIdx; }, set storyIdx(v) { storyIdx = v; }, storyCheck, startCityRace, get cityRace() { return cityRace; }, openAch, checkGoals, record, undo, digBlock, mp, hostGame, joinGame, leaveGame, openMp, openChat, camera, raycaster, get pickables() { refreshPickables(); return pickables; }, scene, openDesigner, closeDesigner, registerCustom, get customPieces() { return customPieces; }, get dz() { return dz; }, dzRefresh, openDeco, closeDeco, get padIdx() { return padIdx; }, setPiece: (id) => { hotbar[slot] = id; freshRot(); refreshUI(); }, setRot: (r) => { rot = r; rotRel = (r - faceBase() + 4) % 4; }, faceBase, turnBrick, get rot() { return rot; }, nextFlight, get visitedSites() { return visitedSites; }, siteKnown, mineTunnel, hillLevels, stepPlayer: (dt) => updatePlayer(dt), allSites, siteAt, sitePlan, mineInCell, mineSetChunk, mineOpen, rangeLevels, MINE_LEN, renderer, get batches() { return batches; }, get trailer() { return trailer; }, hookTrailer, get race() { return race; }, updateRace, raceTrackItems, toggleOpen, useTarget, get fuel() { return fuel; }, set fuel(v) { fuel = v; }, isAirborne, STARTERS, get target() { return target; }, hillLevels, coarseAt, get coarse() { return coarse; }, get mobs() { return mobs; }, updateMobs, openChest, brickLoot, craft, get unlocked() { return unlocked; }, refreshCraft, get stats() { return stats; }, get quest() { return quest; }, questStart, questProgress, talk, closeTalk, get nearVillager() { return nearVillager; }, setWeather, get wet() { return wet; }, set wet(v) { wet = v; }, cycleWeatherMode, buriedTreasure, topSolidAt, solidAt, repaint, copyStructure, setClip, get clip() { return clip; }, pasteTarget, pasteAction, setSignText, toCode, fromCode, openMap, closeMap, teleportTo, get mapOpen() { return mapOpen; }, setPhoto, takePhoto, cycleDayMode, get dayMode() { return dayMode; }, get timeOfDay() { return timeOfDay; }, set timeOfDay(v) { timeOfDay = v; }, get night() { return night; }, startTutorial, get tut() { return tut; }, undo, redo, refreshBlueprints, loadBlueprints, askText, closeText, get tool() { return tool; }, placeAction, setLastPlaced: (b) => { lastPlaced = b; stackAxis = stackAxisNow(); }, setFly, cycleFly, removeAction, cycleStackDir, stackAction, get stackDir() { return stackDir; }, lampPool, updateLamps, toggleNight, gTarget, analyzeVehicle, startGuide, guidePlaceStep, get gGuide() { return gGuide; }, collectCar, digBlock, isOpen, waterAt, toolAction, toolTarget, setTool, chopTree, get res() { return res; }, get dug() { return dug; }, boatFits, get chunks() { return chunks; }, biomeAt, updateChunks, get removedGen() { return removedGen; }, supported, carStats, get gStats() { return gStats; }, setGarageEngine, get puffs() { return puffs; }, openGarage, closeGarage, get ws() { return ws; }, gTarget, gPlaceAction, mixDesign, spawnDesign, wsDesign, loadMyCars, get car() { return car; }, keys, stepCar: (dt) => updateCar(dt), toggleCar, nearestCar, planPark, serialize, openChar, closeChar, toggleView, get thirdPerson() { return thirdPerson; }, charCfg: () => charCfg, player, bricks, addBrick, clearWorld, PIECES, PIECE_BY_ID, generateWorld, computeTarget, canPlace, collides };
 </script>
 </body>
 </html>
