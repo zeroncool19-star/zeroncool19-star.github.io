@@ -118,6 +118,7 @@
   #carUI { position: fixed; left: 50%; transform: translateX(-50%); bottom: 120px; display: flex; gap: 8px; }
   #carUI button { font-size: 16px; font-weight: 700; padding: 12px 20px; border-radius: 999px; background: var(--accent); color: #241c00; border-color: var(--accent);
     box-shadow: 0 4px 14px rgba(0,0,0,.35); touch-action: none; -webkit-tap-highlight-color: transparent; white-space: nowrap; }
+  #carUI #bombBtn { background: #c8322a; color: #fff; border-color: #c8322a; }
   #carUI #hornBtn { background: rgba(20,24,32,.75); color: #fff; border-color: rgba(255,255,255,.35); }
   body.touch #carUI { top: calc(104px + env(safe-area-inset-top)); bottom: auto; }
   body.driving #bottom { display: none; }
@@ -550,6 +551,7 @@
 <div id="carUI" class="hidden">
   <button id="carBtn">🚗 Drive</button>
   <button id="hornBtn" class="hidden">📯 Horn</button>
+  <button id="bombBtn" class="hidden">💣</button>
 </div>
 
 <div id="inv" class="overlay hidden">
@@ -1368,6 +1370,113 @@ def({ id: 'tailcone2x3', name: 'Tail cone 2×3', cat: 'Aircraft', W: 2, D: 3, H:
 def({ id: 'fuselage2x4', name: 'Fuselage 2×4', cat: 'Aircraft', W: 2, D: 4, H: 5,
   parts: () => [{ geo: merge([new THREE.CylinderGeometry(0.95, 0.95, 3.96, 20).rotateX(Math.PI / 2).translate(0, 1.0, 0), ...studs(2, 4, 2.0)]) }],
   cell: (i, j, k) => (k + 0.5) * P < 2.0 ? 1 : 0 });
+// ---- Streamlined aircraft parts: smooth rounded bodies, one-piece wing sets and bombs
+const FR = 0.95, FY = 1.0;   // fuselage radius and centre height, the same as the 2-wide fuselage
+// A smooth body of revolution along z, from a profile of [z, radius] pairs listed front (-z) to back.
+function latheZ(prof, cy = FY, seg = 28) {
+  return new THREE.LatheGeometry(prof.map(([z, r]) => new THREE.Vector2(Math.max(0.002, r), -z)), seg).rotateX(-Math.PI / 2).translate(0, cy, 0);
+}
+const sampleProf = (z0, z1, rf, n = 24) => [...Array(n + 1)].map((_, i) => { const z = z0 + (z1 - z0) * i / n; return [z, rf(z)]; });
+// cells of a round fuselage part: filled where the body is
+const roundCells = (D, rf, cy = FY) => (i, j, k) => { const z = j + 0.5 - D / 2, r = rf(z), y = (k + 0.5) * P; return r > 0.25 && Math.abs(y - cy) < r + 0.15 ? 1 : 0; };
+function inPoly(pts, x, z) { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, zi] = pts[i], [xj, zj] = pts[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; }
+// A thin wing panel from an outline of [x, z] points: rounded edges, thinner toward the tips.
+function wingPanel(pts, span, thick = 0.3) {
+  const s = new THREE.Shape(); s.moveTo(pts[0][0], pts[0][1]); for (const p of pts.slice(1)) s.lineTo(p[0], p[1]); s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: thick - 0.1, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.06, bevelSegments: 3, curveSegments: 6 }).rotateX(Math.PI / 2).translate(0, thick - 0.05, 0);
+  const pos = g.attributes.position, mid = thick / 2;
+  for (let i = 0; i < pos.count; i++) { const t = 1 - 0.55 * Math.min(1, Math.abs(pos.getX(i)) / span); pos.setY(i, mid + (pos.getY(i) - mid) * t); }
+  return g;
+}
+const mirrorX = (pts) => pts.map(([x, z]) => [-x, z]).reverse();
+// noses
+def({ id: 'jetnose2x6', name: 'Jet nose 2×6', cat: 'Aircraft', W: 2, D: 6, H: 5,
+  parts: () => { const rf = (z) => FR * (1 - Math.pow(1 - (z + 3) / 6, 1.8));
+    return [{ geo: merge([latheZ(sampleProf(-3, 3, rf))]) }, { geo: merge([new THREE.CylinderGeometry(0.03, 0.05, 0.8, 8).rotateX(Math.PI / 2).translate(0, FY, -3.3)]), fixed: DARKM }]; },
+  cell: roundCells(6, (z) => FR * (1 - Math.pow(1 - (z + 3) / 6, 1.8))) });
+def({ id: 'bombnose2x6', name: 'Glazed bomber nose 2×6', cat: 'Aircraft', W: 2, D: 6, H: 5,
+  parts: () => { const rf = (z) => z >= -1.2 ? FR : FR * Math.sqrt(Math.max(0, 1 - Math.pow((-1.2 - z) / 1.8, 2)));
+    return [{ geo: merge([latheZ(sampleProf(-1.7, 3, rf, 12))]) }, { geo: merge([latheZ(sampleProf(-3, -1.7, rf, 14))]), fixed: '#bfe6ff', mat: 't' },
+      { geo: merge([new THREE.TorusGeometry(rf(-1.7), 0.035, 6, 28).translate(0, FY, -1.7), new THREE.TorusGeometry(rf(-2.4), 0.035, 6, 24).translate(0, FY, -2.4)]), fixed: DARKM },
+      { geo: merge([new THREE.CircleGeometry(rf(-1.7) - 0.02, 24).rotateY(Math.PI).translate(0, FY, -1.6), new THREE.BoxGeometry(0.9, 0.5, 0.4).translate(0, FY - 0.3, -1.9)]), fixed: '#3a4048' }]; },
+  cell: roundCells(6, (z) => z >= -1.2 ? FR : FR * Math.sqrt(Math.max(0, 1 - Math.pow((-1.2 - z) / 1.8, 2)))) });
+// the cockpit: a round fuselage with a glass bubble and a pilot inside (you fly from here, no seat needed)
+def({ id: 'cockpit2x6', name: 'Cockpit 2×6', cat: 'Aircraft', W: 2, D: 6, H: 6, cockpit: { eye: 1.95 },
+  parts: () => [
+    { geo: merge([latheZ([[-3, FR], [3, FR]], FY, 28)]) },
+    { geo: merge([new THREE.SphereGeometry(1, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.62, 0.8, 2.3).translate(0, FY + 0.45, -0.4)]), fixed: '#cfeeff', mat: 't' },
+    { geo: merge([new THREE.SphereGeometry(0.24, 16, 12).translate(0, FY + 0.98, 0.1)]), fixed: '#f4f4f4' },
+    { geo: merge([new THREE.BoxGeometry(0.34, 0.1, 0.1).translate(0, FY + 0.98, -0.14), new THREE.BoxGeometry(0.5, 0.7, 0.12).translate(0, FY + 0.7, 0.5)]), fixed: DARKM },
+  ], cell: roundCells(6, () => FR) });
+// plain smooth fuselage sections
+for (const D of [4, 6]) def({ id: `sfuse2x${D}`, name: `Smooth fuselage 2×${D}`, cat: 'Aircraft', W: 2, D, H: 5,
+  parts: () => [{ geo: merge([latheZ([[-D / 2, FR], [D / 2, FR]], FY, 28)]) }], cell: roundCells(D, () => FR) });
+// tails: a jet exhaust with a glowing nozzle, and a tapering tail cone
+def({ id: 'jettail2x6', name: 'Jet tail 2×6', cat: 'Aircraft', W: 2, D: 6, H: 5, eng: 'jet',
+  parts: () => { const rf = (z) => FR - (FR - 0.74) * Math.pow((z + 3) / 5.4, 1.5);
+    return [{ geo: merge([latheZ(sampleProf(-3, 2.4, rf, 16))]) },
+      { geo: merge([new THREE.CylinderGeometry(0.74, 0.66, 0.6, 24, 1, true).rotateX(Math.PI / 2).translate(0, FY, 2.7)]), fixed: DARKM },
+      { geo: merge([new THREE.CircleGeometry(0.62, 24).translate(0, FY, 2.75)]), fixed: '#ff9a3c', mat: 'e' }]; },
+  cell: roundCells(6, (z) => FR - (FR - 0.74) * Math.pow(Math.min(1, (z + 3) / 5.4), 1.5)) });
+def({ id: 'tailcone2x6', name: 'Smooth tail cone 2×6', cat: 'Aircraft', W: 2, D: 6, H: 5,
+  parts: () => { const rf = (z) => FR - (FR - 0.3) * Math.pow((z + 3) / 6, 1.3);
+    return [{ geo: merge([latheZ([...sampleProf(-3, 3, rf, 16), [3.15, 0.2], [3.25, 0.002]])]) }]; },
+  cell: roundCells(6, (z) => FR - (FR - 0.3) * Math.pow((z + 3) / 6, 1.3)) });
+// a swept tail fin (its root reaches down into the fuselage, so it sits snug on a tapering tail)
+def({ id: 'sfin2x6', name: 'Swept tail fin 2×6', cat: 'Aircraft', W: 2, D: 6, H: 8,
+  parts: () => { const s = poly([[-2.8, -1.1], [3.0, -1.1], [3.0, 2.5], [2.5, 3.0], [0.9, 3.0]]);
+    return [{ geo: merge([new THREE.ExtrudeGeometry(s, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.05, bevelSegments: 2 }).rotateY(-Math.PI / 2).translate(0.06, 0, 0)]) }]; },
+  cell: (i, j, k) => k === 0 ? 1 : 0 });
+// engines: a propeller nose for fighters, and a pusher engine pod for big bombers
+const blades = (n, len, w = 0.22) => merge([...Array(n)].map((_, k) => new THREE.BoxGeometry(w, len, 0.06).translate(0, len / 2 + 0.15, 0).rotateZ(k * Math.PI * 2 / n)));
+const bladeTips = (n, len, w = 0.22) => merge([...Array(n)].map((_, k) => new THREE.BoxGeometry(w + 0.01, 0.28, 0.07).translate(0, len + 0.01, 0).rotateZ(k * Math.PI * 2 / n)));
+def({ id: 'propnose2x4', name: 'Propeller nose 2×4', cat: 'Aircraft', W: 2, D: 4, H: 5, eng: 'propeller',
+  parts: () => { const rf = (z) => z > 0.2 ? FR : 0.55 + (FR - 0.55) * Math.sin(Math.min(1, (z + 1.7) / 1.9) * Math.PI / 2);
+    const stubs = []; for (const sx of [-1, 1]) for (let n = 0; n < 3; n++) stubs.push(new THREE.BoxGeometry(0.16, 0.12, 0.3).translate(sx * 0.86, FY + 0.25, -1.0 + n * 0.5));
+    return [{ geo: merge([latheZ(sampleProf(-1.7, 2, rf, 14)), latheZ([[-2.55, 0.002], [-2.3, 0.28], [-2.0, 0.45], [-1.7, 0.52]])]) },
+      { geo: merge(stubs), fixed: DARKM },
+      animPart(blades(3, 1.45), [0, FY, -1.95], 'spinZ', { fast: true, fixed: '#1e1f22' }),
+      animPart(bladeTips(3, 1.45), [0, FY, -1.95], 'spinZ', { fast: true, fixed: '#f2cd37' })]; },
+  cell: roundCells(4, () => FR) });
+def({ id: 'pusher2x5', name: 'Pusher engine 2×5', cat: 'Aircraft', W: 2, D: 5, H: 4, eng: 'propeller',
+  parts: () => [
+    { geo: merge([latheZ([[-2.5, 0.3], [-2.3, 0.52], [-1.8, 0.64], [-0.6, 0.7], [1.4, 0.62], [2.2, 0.42], [2.5, 0.3], [2.95, 0.002]], 0.78), new THREE.BoxGeometry(0.5, 0.25, 2.6).translate(0, 0.12, -0.6)]) },
+    { geo: merge([new THREE.TorusGeometry(0.42, 0.06, 6, 20).translate(0, 0.78, -2.42)]), fixed: DARKM },
+    animPart(blades(3, 1.25, 0.2), [0, 0.78, 2.62], 'spinZ', { fast: true, fixed: '#1e1f22' }),
+    animPart(bladeTips(3, 1.25, 0.2), [0, 0.78, 2.62], 'spinZ', { fast: true, fixed: '#f2cd37' }),
+  ], cell: (i, j, k) => j < 4 && k < 4 ? 1 : 0 });
+// a bomb that hangs under a wing; in the air, press B (or 💣) to drop it
+def({ id: 'bomb1x3', name: 'Bomb', cat: 'Aircraft', W: 1, D: 3, H: 2, bomb: true,
+  parts: () => {
+    const fins = [0, 1, 2, 3].map(k => new THREE.BoxGeometry(0.03, 0.5, 0.42).translate(0, 0, 1.2).rotateZ(k * Math.PI / 4 + Math.PI / 4).translate(0, 0.38, 0));
+    return [{ geo: merge([latheZ([[-1.35, 0.002], [-1.15, 0.17], [-0.8, 0.27], [-0.3, 0.3], [0.6, 0.3], [1.05, 0.2], [1.35, 0.1]], 0.38, 20), ...fins]) },
+      { geo: merge([new THREE.BoxGeometry(0.12, 0.16, 0.7).translate(0, 0.72, 0)]), fixed: DARKM },
+      { geo: merge([new THREE.CylinderGeometry(0.305, 0.305, 0.12, 20).rotateX(Math.PI / 2).translate(0, 0.38, -0.5)]), fixed: '#f2cd37' }]; },
+  cell: (i, j, k) => k === 1 ? 1 : 0 });
+// One-piece wing sets: wings and tailplane on a slim spine that runs under the whole fuselage.
+function wingSet(id, name, W, D, panels, trims, fixedTrim) {
+  const all = [...panels, ...trims], spine = (x, z) => Math.abs(x) < 1 && Math.abs(z) < D / 2;
+  def({ id, name, cat: 'Aircraft', W, D, H: 1, wing: true, fullWing: true,
+    parts: () => [
+      { geo: merge([...panels.map(p => wingPanel(p, W / 2)), new RoundedBoxGeometry(1.5, 0.32, D - 0.1, 2, 0.12).translate(0, 0.2, 0)]) },
+      ...(trims.length ? [{ geo: merge(trims.map(p => wingPanel(p, W / 2))), fixed: fixedTrim }] : []),
+    ],
+    cell: (i, j) => { const x = i + 0.5 - W / 2, z = j + 0.5 - D / 2; return spine(x, z) || all.some(p => inPoly(p, x, z)) ? 1 : 0; } });
+}
+{ // the delta-wing jet: white delta with red tips, and small canards up front
+  const inner = [[0, -4], [8.4, 5.98], [8.4, 10], [-8.4, 10], [-8.4, 5.98]], tipR = [[8.4, 5.98], [10.6, 8.6], [11, 9.3], [11, 10], [8.4, 10]];
+  const canR = [[0.8, -8.4], [4.0, -5.6], [4.0, -5.1], [0.8, -5.1]];
+  wingSet('deltawing22x22', 'Delta wing set 22×22', 22, 22, [inner, canR, mirrorX(canR)], [tipR, mirrorX(tipR)], '#c91a09');
+}
+{ // the propeller fighter: rounded elliptical wings and tailplane
+  const ell = (half, le, te, zc = 0, n = 18) => { const top = [], bot = []; for (let i = 0; i <= n; i++) { const x = -half + 2 * half * i / n, e = Math.sqrt(Math.max(0, 1 - (x / half) ** 2)) * 0.98 + 0.02; top.push([x, zc - le * e]); bot.push([x, zc + te * e]); } return [...top, ...bot.reverse()]; };
+  wingSet('ellipwing22x20', 'Elliptical wing set 22×20', 22, 20, [ell(10.9, 2.6, 4.2, 0), ell(4.6, 1.1, 1.7, 7.6)], [], null);
+}
+{ // the big bomber: long straight wings with orange tips, and an orange tailplane
+  const inner = [[0, -4], [20, -2], [20, 3.75], [0, 4], [-20, 3.75], [-20, -2]], tipR = [[20, -2], [23.8, -1.6], [23.8, 3.7], [20, 3.75]];
+  const tail = [[0, 12], [9, 13.6], [9, 15.2], [0, 16], [-9, 15.2], [-9, 13.6]];
+  wingSet('bomberwing48x34', 'Bomber wing set 48×34', 48, 34, [inner], [tipR, mirrorX(tipR), tail], '#fe8a18');
+}
 // Sleek hull bows: longer and more pointed.
 hullSecDef('hullbow4x6', 'Sleek bow 4×6', 'bow', 4, 6);
 hullSecDef('hullbow6x6', 'Sleek bow 6×6', 'bow', 6, 6);
@@ -2853,6 +2962,7 @@ document.addEventListener('keydown', (e) => {
   if (photoMode) { if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); takePhoto(); } else if (e.code === 'KeyO') setPhoto(false); return; }
   if (e.code === 'KeyQ') { toggleCar(); return; }
   if (e.code === 'KeyH') { if (car) horn(); return; }
+  if (e.code === 'KeyB' && car && car.bombs && car.bombs.length) { dropBomb(); return; }
   if (car && !['KeyT', 'KeyP', 'KeyK'].includes(e.code)) return;
   if (/^Digit[0-9]$/.test(e.code)) { const n = +e.code[5]; selectSlot(n === 0 ? 9 : n - 1); }
   switch (e.code) {
@@ -3321,7 +3431,7 @@ function analyzeVehicle(parts) {
   if (air) {
     const flatW = (q) => q.p.wing || q.p.cat === 'Plates' || q.p.cat === 'Tiles';
     const plateWings = parts.filter(q => flatW(q) && q.cx <= -3).length >= 2 && parts.filter(q => flatW(q) && q.cx >= 3).length >= 2;
-    const wings = Math.max(parts.filter(q => q.p.wing).length, plateWings ? 2 : 0), thrust = has(p => p.eng === 'propeller' || p.eng === 'jet'), rotor = has(p => p.eng === 'rotor');
+    const wings = Math.max(parts.reduce((n, q) => n + (q.p.wing ? (q.p.fullWing ? 2 : 1) : 0), 0), plateWings ? 2 : 0), thrust = has(p => p.eng === 'propeller' || p.eng === 'jet'), rotor = has(p => p.eng === 'rotor');
     if (air === 'plane') {
       checks.push([roots.length > 0, 'Plane body', 'Plane body: start with a plane body']);
       checks.push([wings >= 2, 'Wings', 'Wings: put a Wing (or a few plates) on each side of the body']);
@@ -3332,7 +3442,7 @@ function analyzeVehicle(parts) {
       checks.push([rotor, 'Rotor', 'Rotor: add a Helicopter rotor on top']);
       canMove = rotor; st.top = Math.min(26, 14 + st.power * 2); st.acc = 10;
     }
-    checks.push([has(p => p.id === 'seat'), 'Seat', 'Seat: add a Driver seat']);
+    checks.push([has(p => p.id === 'seat' || p.cockpit), 'Seat', 'Seat: add a Driver seat (or a Cockpit)']);
     return { st, wheels, checks, boat: false, builtin, canSteer: true, canMove, air, lift: wings >= 2 };
   }
   if (boat) {
@@ -3355,7 +3465,7 @@ function analyzeVehicle(parts) {
       st.wheelR = rAvg; st.wheelbase = wb;
     }
   }
-  checks.push([has(p => p.id === 'seat'), 'Seat', 'Seat: add a Driver seat']);
+  checks.push([has(p => p.id === 'seat' || p.cockpit), 'Seat', 'Seat: add a Driver seat (or a Cockpit)']);
   return { st, wheels, checks, boat, builtin, canSteer, canMove };
 }
 // Put an animated part's moving mesh into a parent, pivoting about its own centre.
@@ -3475,15 +3585,16 @@ function enterCar(base) {
   const toLocal = (wx, wz) => { const rx = wx - bcx, rz = wz - bcz; return [rx * c - rz * s, rx * s + rz * c]; };
   const items = [], cols = new Map(), buckets = new Map(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
   let seat = null, top = 3;
-  const animated = [], anims = [], exhausts = [], parts = [];
+  const animated = [], anims = [], exhausts = [], parts = [], bombList = [];
   // Bricks over the driver's head are kept apart so the first-person view can see out, and the driver can duck under them.
-  let seat0 = null; for (const b of S) if (b.p.id === 'seat') { const [w, d] = dims(b.p, b.r), [lx, lz] = toLocal(b.x + w / 2, b.z + d / 2); if (!seat0 || lz < seat0.lz) seat0 = { lx, lz, y: (b.y - base.y) * P + 0.45 }; }
+  const seatY = (b) => (b.y - base.y) * P + (b.p.cockpit ? b.p.cockpit.eye - EYE + 1.0 : 0.45);   // in a cockpit the camera sits at the pilot's eyes
+  let seat0 = null, inCockpit = false; for (const b of S) if (b.p.id === 'seat' || b.p.cockpit) { const [w, d] = dims(b.p, b.r), [lx, lz] = toLocal(b.x + w / 2, b.z + d / 2); if (!seat0 || lz < seat0.lz) { seat0 = { lx, lz, y: seatY(b) }; inCockpit = !!b.p.cockpit; } }
   if (!seat0) seat0 = { lx: 0, lz: 0, y: 1.2 };
   let roofLow = Infinity;
   for (const b of S) {
     const [w, d] = dims(b.p, b.r), [lx, lz] = toLocal(b.x + w / 2, b.z + d / 2), ly = b.y - base.y, lr = (b.r - r0 + 4) % 4;
     items.push({ p: b.p, c: b.c, lx, lz, ly, lr, orig: brickData(b) });
-    if (b.p.id === 'seat' && (!seat || lz < seat.lz)) seat = { lx, lz, y: ly * P + 0.45 };
+    if ((b.p.id === 'seat' || b.p.cockpit) && (!seat || lz < seat.lz)) seat = { lx, lz, y: seatY(b) };
     parts.push({ p: b.p, cx: lx, cz: lz, y: ly, r: lr });
     if (b.p.eng === 'exhaust') exhausts.push([lx, ly * P + 2.4, lz]);
     for (const [x, y, z, m] of cellsOf(b.p, b.x, b.y, b.z, b.r)) {
@@ -3494,6 +3605,12 @@ function enterCar(base) {
     }
     Q.setFromAxisAngle(Y_AXIS, lr * Math.PI / 2); M.compose(V.set(lx, ly * P, lz), Q, ONE);
     const off = items.length * 1.3;
+    if (b.p.bomb) {   // each bomb is its own little model, so it can be let go
+      const g = new THREE.Group();
+      for (const part of b.p.built) { const m = new THREE.Mesh(part.geo.clone().applyMatrix4(M), carMat(part.fixed || COLORS[b.c].h, part.fixed ? (part.mat || 'o') : 'o')); m.castShadow = true; m.userData.own = true; g.add(m); }
+      bombList.push({ g, item: items[items.length - 1], p: b.p, c: b.c, lx, ly: ly * P, lz, lr });
+      continue;
+    }
     b.p.built.forEach((part) => {
       const col = COLORS[b.c], mode = part.fixed ? (part.mat || 'o') : part.mat === 'b' ? 'b' : (col.t ? 't' : (part.mat || 'o'));
       const fw = lr % 2 ? b.p.D : b.p.W, fd = lr % 2 ? b.p.W : b.p.D;
@@ -3507,6 +3624,7 @@ function enterCar(base) {
   }
   const group = new THREE.Group(); group.rotation.order = 'YXZ';
   const roofGroup = new THREE.Group(); group.add(roofGroup);
+  for (const bm of bombList) group.add(bm.g);
   for (const { hex, mode, geos, roof } of buckets.values()) {
     const mesh = new THREE.Mesh(mergeGeometries(geos, false), carMat(hex, mode)); geos.forEach(g => g.dispose());
     mesh.castShadow = mode !== 't'; mesh.receiveShadow = true; mesh.userData.own = true; (roof ? roofGroup : group).add(mesh);
@@ -3523,7 +3641,7 @@ function enterCar(base) {
   car = { base: base.p, items, cols: [...cols.values()], seat: seat || { lx: 0, lz: 0, y: 1.2 }, n: S.size, group, top, wheels, legacy,
           x: bcx, z: bcz, y: base.y * P, yaw: r0 * Math.PI / 2, speed: 0, vy: 0, acc: 0, turn: 0, camDist: 7 + ext * 0.45, roll: 0,
           stats: an.st, canSteer: an.canSteer, anims, exhausts, phase: 0, smokeT: 0, boat: an.boat, air: an.air, lift: an.lift, vy: 0,
-          roofGroup, sink, figScale, hideDriver: figScale < 0.6 };
+          roofGroup, sink, figScale, hideDriver: figScale < 0.6 || inCockpit, bombs: bombList, reloadT: 0 };
   scene.add(group);
   undoStack.length = 0; redoStack.length = 0; stopRepeat();
   player.fly = false; player.flyLv = 0; $('tbFly').classList.remove('on'); document.body.classList.remove('turbo'); $('tbFly').textContent = '🕊'; $('tbDown').classList.add('hidden');
@@ -3693,6 +3811,70 @@ function updateCar(dt) {
     while (car.smokeT > 0.14) { car.smokeT -= 0.14; for (const [lx, ly, lz] of car.exhausts) puff(car.x + lx * c + lz * s, car.y + ly, car.z - lx * s + lz * c); }
   }
 }
+// ---------------------------------------------------------------- bombs
+const falling = [], blasts = [];
+const blastMat = new THREE.MeshBasicMaterial({ color: 0xffa23a, transparent: true, opacity: 0.9, depthWrite: false }), blastGeo = new THREE.SphereGeometry(1, 20, 14);
+function dropBomb() {
+  if (!car || !car.bombs || !car.bombs.length) return;
+  if (!car.air || !isAirborne()) { toast('💣 Take off first: bombs drop from the air'); sfx('bad'); return; }
+  const left = car.bombs.filter(b => b.g.visible);
+  if (!left.length) { toast('💣 Out of bombs. Land and stop to reload'); sfx('bad'); return; }
+  const bm = left.sort((a, b) => Math.abs(a.lx) - Math.abs(b.lx) || a.lx - b.lx)[0];   // inner bombs first, left then right
+  bm.g.visible = false; const k = car.items.indexOf(bm.item); if (k >= 0) car.items.splice(k, 1);
+  car.group.updateMatrixWorld(true);
+  const pos = car.group.localToWorld(new THREE.Vector3(bm.lx, bm.ly, bm.lz));
+  const g = new THREE.Group(); g.rotation.order = 'YXZ';
+  for (const part of bm.p.built) { const m = new THREE.Mesh(part.geo, carMat(part.fixed || COLORS[bm.c].h, part.fixed ? (part.mat || 'o') : 'o')); m.castShadow = true; m.position.y = -0.4; g.add(m); }
+  g.position.copy(pos).y += 0.4; g.rotation.y = car.yaw + bm.lr * Math.PI / 2; scene.add(g);
+  falling.push({ g, vx: -Math.sin(car.yaw) * car.speed, vy: car.vy || 0, vz: -Math.cos(car.yaw) * car.speed, t: 0 });
+  brickSound('remove', bm.p); navigator.vibrate?.(20);
+}
+function boom(x, y, z) {
+  if (!actx || !master) return;
+  const d = Math.hypot(x - player.x, y - player.y, z - player.z), vol = Math.min(1, 26 / (d + 6)); if (vol < 0.02) return;
+  const t = actx.currentTime, len = 1.4, buf = actx.createBuffer(1, Math.floor(actx.sampleRate * len), actx.sampleRate), ch = buf.getChannelData(0);
+  for (let i = 0; i < ch.length; i++) { const u = i / ch.length; ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - u, 3); }
+  const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  src.buffer = buf; f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(120, t + len); g.gain.value = 1.2 * vol;
+  src.connect(f).connect(g).connect(master); src.start(t);
+}
+function explode(x, y, z) {
+  const m = new THREE.Mesh(blastGeo, blastMat.clone()); m.position.set(x, y + 0.4, z); scene.add(m); blasts.push({ m, t: 0 });
+  for (let i = 0; i < 16; i++) puff(x + (Math.random() - 0.5) * 4, y + Math.random() * 2, z + (Math.random() - 0.5) * 4);
+  boom(x, y, z); if (Math.hypot(x - player.x, z - player.z) < 30) navigator.vibrate?.(80);
+  // knock out the bricks caught in the blast (not roads or big base plates), as one undoable step
+  const R = 3, hit = new Set(), ops = [];
+  for (let cx = Math.floor(x - R); cx <= Math.floor(x + R); cx++) for (let cz = Math.floor(z - R); cz <= Math.floor(z + R); cz++)
+    for (let cy = Math.floor((y - R) / P); cy <= Math.floor((y + R) / P); cy++) {
+      if (Math.hypot(cx + 0.5 - x, (cy + 0.5) * P - y, cz + 0.5 - z) > R) continue;
+      const o = occ.get(key(cx, cy, cz)); if (o && !hit.has(o.b) && o.b.p.W * o.b.p.D < 64 && !o.b.p.hidden) hit.add(o.b);
+    }
+  for (const b of [...hit].slice(0, 60)) { const d = brickData(b); forgetGen(b); removeBrick(b); ops.push({ t: 'remove', d }); }
+  if (ops.length) record({ t: 'multi', ops });
+  else if (y <= 0.05 && y > -0.5) { const bx = Math.floor(x / BLK), bz = Math.floor(z / BLK); if (!isOpen(bx, -1, bz)) digBlock(bx, -1, bz); }   // a crater in open ground
+}
+function updateBombs(dt) {
+  for (let i = falling.length - 1; i >= 0; i--) {
+    const f = falling[i], g = f.g; f.t += dt; f.vy -= GRAV * 0.7 * dt; f.vx *= 1 - 0.15 * dt; f.vz *= 1 - 0.15 * dt;
+    const nx = g.position.x + f.vx * dt, ny = g.position.y + f.vy * dt, nz = g.position.z + f.vz * dt;
+    g.rotation.x = -Math.min(1.3, f.t * 0.9);   // the nose tips down as it falls
+    const ground = topSolidAt(nx, nz, g.position.y + 0.2), wet = ny < 0 && waterAt(Math.floor(nx / BLK), Math.floor(nz / BLK));
+    if (ny <= ground || wet || f.t > 15 || Math.abs(nx) > WORLD || Math.abs(nz) > WORLD) {
+      scene.remove(g); falling.splice(i, 1);
+      if (wet) { splash(true); for (let k = 0; k < 8; k++) puff(nx + Math.random() - 0.5, 0.2, nz + Math.random() - 0.5); boom(nx, 0, nz); }
+      else if (f.t <= 15) explode(nx, Math.max(ground, ny), nz);
+      continue;
+    }
+    g.position.set(nx, ny, nz);
+  }
+  for (let i = blasts.length - 1; i >= 0; i--) { const b = blasts[i], u = (b.t += dt) / 0.55; if (u >= 1) { scene.remove(b.m); b.m.material.dispose(); blasts.splice(i, 1); continue; }
+    b.m.scale.setScalar(0.5 + u * 3.2); b.m.material.opacity = 0.9 * (1 - u); }
+  // planes reload their bombs after a short stop on the ground
+  if (car && car.bombs && car.bombs.length && car.bombs.some(b => !b.g.visible)) {
+    if (!isAirborne() && Math.abs(car.speed) < 0.5) { if ((car.reloadT += dt) > 2) { for (const b of car.bombs) if (!b.g.visible) { b.g.visible = true; car.items.push(b.item); } car.reloadT = 0; toast('💣 Bombs reloaded'); sfx('pop'); } }
+    else car.reloadT = 0;
+  }
+}
 function updateCarPrompt() {
   const ui = $('carUI'), btn = $('carBtn');
   const near = !car && isActive() ? nearestCar() : null;
@@ -3703,9 +3885,13 @@ function updateCarPrompt() {
   const label = car ? (touchMode ? '🚪 Get out' : '🚪 Get out (Q)') : (isBoat ? '🚤 ' : '🚗 ') + (touchMode ? 'Drive' : 'Drive (Q)');
   if (btn.textContent !== label) btn.textContent = label;
   $('hornBtn').classList.toggle('hidden', !car || !touchMode);
+  const nb = car && car.bombs ? car.bombs.filter(b => b.g.visible).length : 0, hasB = !!(car && car.bombs && car.bombs.length);
+  $('bombBtn').classList.toggle('hidden', !hasB);
+  if (hasB) { const lb = `💣 ${nb}` + (touchMode ? '' : ' · Drop (B)'); if ($('bombBtn').textContent !== lb) $('bombBtn').textContent = lb; }
 }
 $('carBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleCar(); });
 $('hornBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); horn(); });
+$('bombBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); dropBomb(); });
 addEventListener('pagehide', () => { if (car) save(); });
 
 // Engine sound built from the car's engine: more power rumbles deeper, more cylinders chug faster,
@@ -3810,49 +3996,19 @@ const STARTERS = [
     ['helibody4x6', 'Yellow', -2, 0, -3, 0], ['canopy4x4', 'Clear Glass', -2, 3, -3, 0], ['seat', 'Black', -2, 3, 1, 0],
     ['rotor2x2', 'Dark Grey', -1, 6, 1, 0], ['brick1x6', 'Yellow', 0, 3, 2, 0], ['sweptfin1x3', 'Yellow', 0, 6, 5, 0]] },
 ];
-// ---- Military aircraft for the secret base, built from layers of plates like real brick models
-// Wing rows: each row is {z, d (1 or 2 studs deep), hs (half span)}. The lower layer crosses the middle; the upper layer
-// is staggered over its joins so every plate is held by the one below or above.
-function plateLayers(B, rows, y, colA, colB) {
-  const plate = (x0, x1, z, yy, d, col) => { const L = x1 - x0; if (L <= 0) return;
-    if (d === 1) B.push(L === 1 ? ['plate1x1', col, x0, yy, z, 0] : [`plate1x${L}`, col, x0, yy, z, 1]);
-    else B.push(L === 1 ? ['plate1x2', col, x0, yy, z, 0] : L === 2 ? ['plate2x2', col, x0, yy, z, 0] : [`plate2x${L}`, col, x0, yy, z, 1]); };
-  for (const { z, d, hs } of rows) {
-    if (hs <= 4) plate(-hs, hs, z, y, d, colA(0, z, true, hs));
-    else { plate(-3, 3, z, y, d, colA(0, z, false, hs));
-      for (let a = 3; a < hs; a += 4) { const b = Math.min(hs, a + 4), out = b === hs; plate(a, b, z, y, d, colA((a + b) / 2, z, out, hs)); plate(-b, -a, z, y, d, colA(-(a + b) / 2, z, out, hs)); } }
-    if (colB) for (let a = 1; a < hs; a += 4) { const b = Math.min(hs, a + 4), out = b === hs; plate(a, b, z, y + 1, d, colB((a + b) / 2, z, out, hs)); plate(-b, -a, z, y + 1, d, colB(-(a + b) / 2, z, out, hs)); }
-  }
-  return B;
-}
-const MIL_JET = (() => {   // red and white delta-wing jet with canards
-  const B = [['planebody2x10', 'Red', -1, 0, -5, 0]];
-  const rows = [[-8, 5], [-6, 3], [-4, 4], [-2, 6], [0, 7], [2, 9], [4, 10], [6, 11], [8, 1]].map(([z, hs]) => ({ z, d: 2, hs }));
-  plateLayers(B, rows, 3, (x, z, out, hs) => z === -8 ? 'Dark Grey' : hs <= 1 ? 'Red' : out && z >= 2 ? 'Red' : 'White',
-    (x, z, out) => z === -8 ? 'Dark Grey' : (out && z >= 4) || (z === 0 && Math.abs(x) > 4) ? 'Red' : 'White');
-  B.push(['nosecone2x3', 'Black', -1, 4, -10, 0], ['brick2x2', 'Red', -1, 4, -7, 0], ['seat', 'Black', -1, 4, -5, 0], ['canopy2x4', 'Clear Glass', -1, 7, -7, 0],
-    ['fuselage2x4', 'Red', -1, 4, -3, 0], ['fuselage2x4', 'Red', -1, 4, 1, 0], ['jet2x4', 'Light Grey', -1, 4, 5, 0], ['finplate2x4', 'Red', -1, 9, 1, 0]);
-  return { name: 'Red Arrow Jet', base: 'planebody2x10', b: B };
-})();
-const MIL_FIGHTER = (() => {   // sky-blue propeller fighter with rounded wings
-  const B = [['planebody2x10', 'Sky Blue', -1, 0, -5, 0]];
-  const rows = [{ z: -9, d: 2, hs: 1 }, { z: -7, d: 2, hs: 1 }, ...[[-5, 4], [-4, 7], [-3, 9], [-2, 10], [-1, 11], [0, 11], [1, 10], [2, 9], [3, 7], [4, 4]].map(([z, hs]) => ({ z, d: 1, hs })),
-    { z: 5, d: 2, hs: 1 }, { z: 7, d: 2, hs: 5 }, { z: 9, d: 1, hs: 4 }, { z: 10, d: 1, hs: 2 }];
-  plateLayers(B, rows, 3, () => 'Sky Blue', () => 'Sky Blue');
-  B.push(['propeller2x1', 'Black', -1, 4, -9, 0], ['fuselage2x4', 'Sky Blue', -1, 4, -8, 0], ['seat', 'Dark Grey', -1, 4, -4, 0], ['brick2x2', 'Sky Blue', -1, 4, -2, 0],
-    ['canopy2x4', 'Clear Glass', -1, 7, -4, 0], ['fuselage2x4', 'Sky Blue', -1, 4, 0, 0], ['fuselage2x4', 'Sky Blue', -1, 4, 4, 0], ['tailcone2x3', 'Sky Blue', -1, 4, 8, 0],
-    ['finplate2x4', 'Sky Blue', -1, 9, 4, 0]);
-  return { name: 'Blue Swallow', base: 'planebody2x10', b: B };
-})();
-const MIL_BOMBER = (() => {   // giant grey bomber with six pusher propellers and orange tips
-  const B = [['planebody2x10', 'Light Grey', -1, 0, -5, 0]], rows = [];
-  for (let z = -16; z < 18; z += 2) rows.push({ z, d: 2, hs: z >= -4 && z < 4 ? 24 : z >= 12 && z < 16 ? (z === 12 ? 9 : 7) : 1 });
-  const tip = (x, z) => Math.abs(x) > 18 || z >= 12 ? 'Orange' : 'Light Grey';
-  plateLayers(B, rows, 3, (x, z) => x === 0 ? 'Light Grey' : tip(x, z), (x, z) => tip(x, z));
-  B.push(['nosecone2x3', 'Light Grey', -1, 4, -16, 0], ['seat', 'Black', -1, 4, -13, 0], ['brick2x2', 'Light Grey', -1, 4, -11, 0], ['canopy2x4', 'Clear Glass', -1, 7, -13, 0]);
-  for (let z = -9; z < 15; z += 4) B.push(['fuselage2x4', 'Light Grey', -1, 4, z, 0]);
-  B.push(['tailcone2x3', 'Light Grey', -1, 4, 15, 0], ['finplate2x4', 'Orange', -1, 9, 11, 0]);
-  for (const x of [6, 11, 16]) for (const sx of [x, -x - 2]) B.push(['fuselage2x4', 'Light Grey', sx, 5, -1, 0], ['propeller2x1', 'Black', sx, 5, 3, 2]);
+// ---- Military aircraft for the secret base, built from the streamlined aircraft parts
+const MIL_JET = { name: 'Red Arrow Jet', base: 'planebody2x10', b: [
+  ['planebody2x10', 'Red', -1, 0, -5, 0], ['deltawing22x22', 'White', -11, 3, -14, 0],
+  ['jetnose2x6', 'Red', -1, 4, -14, 0], ['cockpit2x6', 'Red', -1, 4, -8, 0], ['sfuse2x4', 'Red', -1, 4, -2, 0], ['jettail2x6', 'Red', -1, 4, 2, 0], ['sfin2x6', 'Red', -1, 9, 2, 0]] };
+const MIL_FIGHTER = { name: 'Blue Swallow', base: 'planebody2x10', b: [
+  ['planebody2x10', 'Sky Blue', -1, 0, -5, 0], ['ellipwing22x20', 'Sky Blue', -11, 3, -10, 0],
+  ['propnose2x4', 'Sky Blue', -1, 4, -10, 0], ['sfuse2x4', 'Sky Blue', -1, 4, -6, 0], ['cockpit2x6', 'Sky Blue', -1, 4, -2, 0], ['tailcone2x6', 'Sky Blue', -1, 4, 4, 0], ['sfin2x6', 'Sky Blue', -1, 9, 4, 0]] };
+const MIL_BOMBER = (() => {
+  const B = [['planebody2x10', 'Light Grey', -1, 0, -5, 0], ['bomberwing48x34', 'Light Grey', -24, 3, -17, 0],
+    ['bombnose2x6', 'Light Grey', -1, 4, -17, 0], ['cockpit2x6', 'Light Grey', -1, 4, -11, 0], ['sfuse2x6', 'Light Grey', -1, 4, -5, 0], ['sfuse2x6', 'Light Grey', -1, 4, 1, 0],
+    ['sfuse2x4', 'Light Grey', -1, 4, 7, 0], ['tailcone2x6', 'Light Grey', -1, 4, 11, 0], ['sfin2x6', 'Orange', -1, 9, 10, 0]];
+  for (const x of [6, -8, 11, -13, 16, -18]) B.push(['pusher2x5', 'Light Grey', x, 4, -1, 0]);
+  for (const x of [3, -4, 9, -10, 14, -15]) B.push(['bomb1x3', 'Dark Grey', x, 1, -2, 0]);
   return { name: 'Grey Giant Bomber', base: 'planebody2x10', b: B };
 })();
 const recolor = (st, map, name) => ({ name, base: st.base, b: st.b.map(e => [e[0], map[e[1]] || e[1], ...e.slice(2)]) });
@@ -4184,7 +4340,7 @@ $('garage').addEventListener('click', (e) => {
 // ---- Step-by-step instructions: one glowing marker per part, in build order.
 let gGuide = null, gGuideMark = null;
 const gGuideMat = new THREE.MeshBasicMaterial({ color: '#4fd8ff', transparent: true, opacity: 0.5, depthWrite: false });
-function guideStage(p) { return p.car || p.pins ? 'Chassis' : p.wheel ? 'Wheels' : p.eng || p.prop || p.rudder ? 'Engine' : (p.id === 'seat' || p.id === 'steering') ? 'Cockpit' : 'Body'; }
+function guideStage(p) { return p.car || p.pins ? 'Chassis' : p.wheel ? 'Wheels' : p.eng || p.prop || p.rudder ? 'Engine' : (p.id === 'seat' || p.id === 'steering' || p.cockpit) ? 'Cockpit' : 'Body'; }
 function guideCurrent() { return gGuide ? gGuide.steps.findIndex(e => !wsFind(e)) : -1; }
 function startGuide(i) {
   const d = starterDesign(STARTERS[i]);
@@ -6696,7 +6852,7 @@ function frame() {
   if (charOpen) renderPreview(dt);
   updateTarget(); showBox(); updateAnimBricks(dt); updateLift(dt); updateAmbient(dt);
   updateSnaps(performance.now());
-  updateSmoke(dt);
+  updateSmoke(dt); updateBombs(dt);
   updateLamps();
   updateGamepad(dt); mpUpdate(dt); cullRegions(dt); updateCompass(dt); updateWaypoints(); updateMobs(dt); updateWeather(dt); updateTrailer(); updateRace(dt);
   if (car) { if (lastCarXZ) { const m = Math.hypot(car.x - lastCarXZ[0], car.z - lastCarXZ[1]) * 0.53; stats.driven += m; if (car.boat) stats.sailed += m; if (car.air && isAirborne()) stats.flown += m; } lastCarXZ = [car.x, car.z]; } else lastCarXZ = null;
@@ -6717,7 +6873,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 frame();
-window.__game = { MIL_JET, MIL_FIGHTER, MIL_BOMBER, placeDesign, visitSite, enterCar, collectCar, get visitedSitesSet() { return visitedSites; }, openInv, updateWeather, homesteadChunk, get rainStop() { return rainStop; }, opts, applyOpts, moodNow, get outGain() { return outGain; }, footstep, splash, updateAmbient, boxAction, toggleMirror, get mirror() { return mirror; }, useLift, liftUnder, get liftRide() { return liftRide; }, get animBricks() { return animBricks; }, findBrick, get stats() { return stats; }, get achDone() { return achDone; }, xpTotal, levelOf, storySteps, storyNow, get storyIdx() { return storyIdx; }, set storyIdx(v) { storyIdx = v; }, storyCheck, startCityRace, get cityRace() { return cityRace; }, openAch, checkGoals, record, undo, digBlock, mp, hostGame, joinGame, leaveGame, openMp, openChat, camera, raycaster, get pickables() { refreshPickables(); return pickables; }, scene, openDesigner, closeDesigner, registerCustom, get customPieces() { return customPieces; }, get dz() { return dz; }, dzRefresh, openDeco, closeDeco, get padIdx() { return padIdx; }, setPiece: (id) => { hotbar[slot] = id; freshRot(); refreshUI(); }, setRot: (r) => { rot = r; rotRel = (r - faceBase() + 4) % 4; }, faceBase, turnBrick, get rot() { return rot; }, nextFlight, get visitedSites() { return visitedSites; }, siteKnown, mineTunnel, hillLevels, stepPlayer: (dt) => updatePlayer(dt), allSites, siteAt, sitePlan, mineInCell, mineSetChunk, mineOpen, rangeLevels, MINE_LEN, renderer, get batches() { return batches; }, get trailer() { return trailer; }, hookTrailer, get race() { return race; }, updateRace, raceTrackItems, toggleOpen, useTarget, get fuel() { return fuel; }, set fuel(v) { fuel = v; }, isAirborne, STARTERS, get target() { return target; }, hillLevels, coarseAt, get coarse() { return coarse; }, get mobs() { return mobs; }, updateMobs, openChest, brickLoot, craft, get unlocked() { return unlocked; }, refreshCraft, get stats() { return stats; }, get quest() { return quest; }, questStart, questProgress, talk, closeTalk, get nearVillager() { return nearVillager; }, setWeather, get wet() { return wet; }, set wet(v) { wet = v; }, cycleWeatherMode, buriedTreasure, topSolidAt, solidAt, repaint, copyStructure, setClip, get clip() { return clip; }, pasteTarget, pasteAction, setSignText, toCode, fromCode, openMap, closeMap, teleportTo, get mapOpen() { return mapOpen; }, setPhoto, takePhoto, cycleDayMode, get dayMode() { return dayMode; }, get timeOfDay() { return timeOfDay; }, set timeOfDay(v) { timeOfDay = v; }, get night() { return night; }, startTutorial, get tut() { return tut; }, undo, redo, refreshBlueprints, loadBlueprints, askText, closeText, get tool() { return tool; }, placeAction, setLastPlaced: (b) => { lastPlaced = b; stackAxis = stackAxisNow(); }, setFly, cycleFly, removeAction, cycleStackDir, stackAction, get stackDir() { return stackDir; }, lampPool, updateLamps, toggleNight, gTarget, analyzeVehicle, startGuide, guidePlaceStep, get gGuide() { return gGuide; }, collectCar, digBlock, isOpen, waterAt, toolAction, toolTarget, setTool, chopTree, get res() { return res; }, get dug() { return dug; }, boatFits, get chunks() { return chunks; }, biomeAt, updateChunks, get removedGen() { return removedGen; }, supported, carStats, get gStats() { return gStats; }, setGarageEngine, get puffs() { return puffs; }, openGarage, closeGarage, get ws() { return ws; }, gTarget, gPlaceAction, mixDesign, spawnDesign, wsDesign, loadMyCars, get car() { return car; }, keys, stepCar: (dt) => updateCar(dt), toggleCar, nearestCar, planPark, serialize, openChar, closeChar, toggleView, get thirdPerson() { return thirdPerson; }, charCfg: () => charCfg, player, bricks, addBrick, clearWorld, PIECES, PIECE_BY_ID, generateWorld, computeTarget, canPlace, collides };
+window.__game = { explode, dropBomb, updateBombs, get falling() { return falling; }, MIL_JET, MIL_FIGHTER, MIL_BOMBER, placeDesign, visitSite, enterCar, collectCar, get visitedSitesSet() { return visitedSites; }, openInv, updateWeather, homesteadChunk, get rainStop() { return rainStop; }, opts, applyOpts, moodNow, get outGain() { return outGain; }, footstep, splash, updateAmbient, boxAction, toggleMirror, get mirror() { return mirror; }, useLift, liftUnder, get liftRide() { return liftRide; }, get animBricks() { return animBricks; }, findBrick, get stats() { return stats; }, get achDone() { return achDone; }, xpTotal, levelOf, storySteps, storyNow, get storyIdx() { return storyIdx; }, set storyIdx(v) { storyIdx = v; }, storyCheck, startCityRace, get cityRace() { return cityRace; }, openAch, checkGoals, record, undo, digBlock, mp, hostGame, joinGame, leaveGame, openMp, openChat, camera, raycaster, get pickables() { refreshPickables(); return pickables; }, scene, openDesigner, closeDesigner, registerCustom, get customPieces() { return customPieces; }, get dz() { return dz; }, dzRefresh, openDeco, closeDeco, get padIdx() { return padIdx; }, setPiece: (id) => { hotbar[slot] = id; freshRot(); refreshUI(); }, setRot: (r) => { rot = r; rotRel = (r - faceBase() + 4) % 4; }, faceBase, turnBrick, get rot() { return rot; }, nextFlight, get visitedSites() { return visitedSites; }, siteKnown, mineTunnel, hillLevels, stepPlayer: (dt) => updatePlayer(dt), allSites, siteAt, sitePlan, mineInCell, mineSetChunk, mineOpen, rangeLevels, MINE_LEN, renderer, get batches() { return batches; }, get trailer() { return trailer; }, hookTrailer, get race() { return race; }, updateRace, raceTrackItems, toggleOpen, useTarget, get fuel() { return fuel; }, set fuel(v) { fuel = v; }, isAirborne, STARTERS, get target() { return target; }, hillLevels, coarseAt, get coarse() { return coarse; }, get mobs() { return mobs; }, updateMobs, openChest, brickLoot, craft, get unlocked() { return unlocked; }, refreshCraft, get stats() { return stats; }, get quest() { return quest; }, questStart, questProgress, talk, closeTalk, get nearVillager() { return nearVillager; }, setWeather, get wet() { return wet; }, set wet(v) { wet = v; }, cycleWeatherMode, buriedTreasure, topSolidAt, solidAt, repaint, copyStructure, setClip, get clip() { return clip; }, pasteTarget, pasteAction, setSignText, toCode, fromCode, openMap, closeMap, teleportTo, get mapOpen() { return mapOpen; }, setPhoto, takePhoto, cycleDayMode, get dayMode() { return dayMode; }, get timeOfDay() { return timeOfDay; }, set timeOfDay(v) { timeOfDay = v; }, get night() { return night; }, startTutorial, get tut() { return tut; }, undo, redo, refreshBlueprints, loadBlueprints, askText, closeText, get tool() { return tool; }, placeAction, setLastPlaced: (b) => { lastPlaced = b; stackAxis = stackAxisNow(); }, setFly, cycleFly, removeAction, cycleStackDir, stackAction, get stackDir() { return stackDir; }, lampPool, updateLamps, toggleNight, gTarget, analyzeVehicle, startGuide, guidePlaceStep, get gGuide() { return gGuide; }, collectCar, digBlock, isOpen, waterAt, toolAction, toolTarget, setTool, chopTree, get res() { return res; }, get dug() { return dug; }, boatFits, get chunks() { return chunks; }, biomeAt, updateChunks, get removedGen() { return removedGen; }, supported, carStats, get gStats() { return gStats; }, setGarageEngine, get puffs() { return puffs; }, openGarage, closeGarage, get ws() { return ws; }, gTarget, gPlaceAction, mixDesign, spawnDesign, wsDesign, loadMyCars, get car() { return car; }, keys, stepCar: (dt) => updateCar(dt), toggleCar, nearestCar, planPark, serialize, openChar, closeChar, toggleView, get thirdPerson() { return thirdPerson; }, charCfg: () => charCfg, player, bricks, addBrick, clearWorld, PIECES, PIECE_BY_ID, generateWorld, computeTarget, canPlace, collides };
 </script>
 </body>
 </html>
