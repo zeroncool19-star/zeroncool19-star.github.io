@@ -4739,12 +4739,12 @@ function drawMap() {
   pin(2, 1, '🏠 Home', '#ffcf33');
   const SI = { town: '🏙', village: '🏘', airport: '✈', port: '⚓', base: '🔒' };
   for (const st of allSites().values()) {
-    if (!siteKnown(st) || st.type === 'airport' || st.type === 'port') continue;
+    if (!siteKnown(st) || st.type === 'airport' || st.type === 'port' || st.type === 'base') continue;
     const c = siteSpot(st); if (st.type !== 'village' || k <= 16) pin(c[0], c[1], SI[st.type] + ' ' + st.name, st.type === 'village' ? '#9c8a6a' : st.type === 'base' ? '#5a6b3a' : '#7c5cff');
   }
-  for (const st of allSites().values()) {   // the airport and port: a pin, or an arrow at the edge pointing the way
-    if (st.type !== 'airport' && st.type !== 'port') continue;
-    const [x, z] = siteSpot(st), [px, py] = toPx(x, z), label = SI[st.type] + ' ' + st.name, col = st.type === 'airport' ? '#1e90ff' : '#00a3a3';
+  for (const st of allSites().values()) {   // the airport, port and military base: a pin, or an arrow at the edge pointing the way
+    if (st.type !== 'airport' && st.type !== 'port' && st.type !== 'base') continue;
+    const [x, z] = siteSpot(st), [px, py] = toPx(x, z), label = SI[st.type] + ' ' + st.name, col = st.type === 'airport' ? '#1e90ff' : st.type === 'base' ? '#5a6b3a' : '#00a3a3';
     if (px >= 20 && py >= 30 && px <= S - 20 && py <= S - 10) { pin(x, z, label, col); continue; }
     const ang = Math.atan2(py - half, px - half), m = 30, t = Math.min((half - m) / Math.max(1e-6, Math.abs(Math.cos(ang))), (half - m) / Math.max(1e-6, Math.abs(Math.sin(ang))));
     const ex = half + Math.cos(ang) * t, ey = half + Math.sin(ang) * t, km = (Math.hypot(x - player.x, z - player.z) * 0.00053).toFixed(1);
@@ -4764,7 +4764,7 @@ function drawMap() {
 function refreshMarks() {
   const SI = { town: '🏙', village: '🏘', airport: '✈', port: '⚓', base: '🔒' };
   const dist = (st) => Math.hypot(st.X - player.x, st.Z - player.z), all = [...allSites().values()];
-  const near = [...all.filter(st => st.type === 'airport' || st.type === 'port'), ...all.filter(st => (st.type === 'town' || st.type === 'village' || st.type === 'base') && siteKnown(st)).sort((a, b) => dist(a) - dist(b)).slice(0, 6)];
+  const near = [...all.filter(st => st.type === 'airport' || st.type === 'port' || st.type === 'base'), ...all.filter(st => (st.type === 'town' || st.type === 'village') && siteKnown(st)).sort((a, b) => dist(a) - dist(b)).slice(0, 6)];
   const here = siteAt(player.x, player.z), races = car && !car.air ? all.filter(st => siteKnown(st) && !(here && here.i === st.i && here.j === st.j) && dist(st) < 9000).sort((a, b) => dist(a) - dist(b)).slice(0, 5) : [];
   $('mapMarks').innerHTML = races.map(st => `<button data-race="${st.i},${st.j}" class="primary">🏁 Race to ${escapeHtml(st.name)}</button>`).join('') + near.map(st => `<button data-site="${st.i},${st.j}">${SI[st.type]} ${escapeHtml(st.name)}</button>`).join('') +
     (marks.length ? marks.map((m, i) => `<button data-mk="${i}">📍 ${escapeHtml(m.n)}</button>`).join('') : '<span style="font-size:12px;color:var(--muted)">Tap a place to go there. Mark spots with 📍 to find them again.</span>');
@@ -4785,7 +4785,7 @@ $('mapHome').onclick = () => { if (car) { toast('Get out of the vehicle to telep
 $('mapMark').onclick = () => askText('Name this place', '', (n) => { marks.push({ n: n || `Place ${marks.length + 1}`, x: Math.round(player.x), z: Math.round(player.z) }); saveSoon(); refreshMarks(); drawMap(); toast('📍 Place marked'); });
 $('mapClose').onclick = closeMap;
 $('mapMarks').addEventListener('click', (e) => { const rb = e.target.closest('[data-race]'); if (rb) { const st = allSites().get(rb.dataset.race); if (st) startCityRace(st); return; }
-  const sb = e.target.closest('[data-site]'); if (sb) { const st = allSites().get(sb.dataset.site); if (st) { mapPick = st.type === 'port' ? { x: st.X + st.ax * (st.S - 40) + st.px * 60, z: st.Z + st.az * (st.S - 40) + st.pz * 60 } : st.type === 'airport' ? { x: st.X + 110, z: st.Z + 120 } : { x: st.X + 2, z: st.Z + 12 }; mapZoom = Math.min(mapZoom, 4); drawMap(); } return; }
+  const sb = e.target.closest('[data-site]'); if (sb) { const st = allSites().get(sb.dataset.site); if (st) { mapPick = st.type === 'port' ? { x: st.X + st.ax * (st.S - 40) + st.px * 60, z: st.Z + st.az * (st.S - 40) + st.pz * 60 } : st.type === 'airport' ? { x: st.X + 110, z: st.Z + 120 } : st.type === 'base' ? { x: st.X + 30, z: st.Z + 108 } : { x: st.X + 2, z: st.Z + 12 }; mapZoom = Math.min(mapZoom, 4); drawMap(); } return; }
   const b = e.target.closest('[data-mk]'); if (!b) return; const m = marks[+b.dataset.mk]; mapPick = { x: m.x, z: m.z }; drawMap(); });
 
 // ---------------------------------------------------------------- tutorial
@@ -5471,9 +5471,9 @@ function toggleOpen(b) {
 const TOWN_NAMES = ['Brickford', 'Studley', 'Plateham', 'Clickton', 'Bricksby', 'Tilehaven', 'Slopeworth', 'Rivetvale', 'Blockbury', 'Stackport', 'Cornerstone', 'Mortarby',
   'Cobbleton', 'Pebblewick', 'Gableton', 'Archfield', 'Towerby', 'Brickhaven', 'Studfield', 'Platewick', 'Kingsbrick', 'Lowstud', 'Highstack', 'Oakbrick'];
 let siteCache = null, siteSeed = null;
-// Towns and villages only appear on the map once you have been there; the airport and port are always shown.
+// Towns and villages only appear on the map once you have been there; the airport, port and military base are always shown.
 let visitedSites = new Set();
-const siteKnown = (st) => st && (st.type === 'airport' || st.type === 'port' || visitedSites.has(st.i + ',' + st.j));
+const siteKnown = (st) => st && (st.type === 'airport' || st.type === 'port' || st.type === 'base' || visitedSites.has(st.i + ',' + st.j));
 const siteSpot = (st) => st.type === 'base' ? [st.X + 260, st.Z + 150] : st.type === 'port' ? [st.X + st.ax * (st.S - 40) + st.px * 60, st.Z + st.az * (st.S - 40) + st.pz * 60] : st.type === 'airport' ? [st.X + 240, st.Z + 110] : [st.X, st.Z];
 function visitSite(st) {
   const k = st.i + ',' + st.j; if (visitedSites.has(k)) return;
