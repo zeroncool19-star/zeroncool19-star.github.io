@@ -681,6 +681,8 @@ const P = 0.4;            // plate height (1 stud = 1 unit wide)
 const WORLD = 15232;      // the land spans -WORLD..WORLD studs (about 10 x 10 miles at figure scale); generated in 64-stud chunks
 const MAXY = 450;         // max build height in plates
 const SAVE_KEY = 'brick-builder-world-v1';
+// freeMouse: on a computer, Alt lets go of the mouse so on-screen buttons can be clicked, without pausing the game.
+let freeMouse = false;
 let touchMode = (() => { const q = new URLSearchParams(location.search).get('touch'); if (q === '1' || q === '0') return q === '1'; try { const v = localStorage.getItem('brick-builder-touch'); if (v !== null) return v === '1'; } catch (e) {} return matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches; })();
 const PR = 0.6, PH = 3.4, EYE = 3.0, STEP = 0.85, GRAV = 32, JUMPV = 11.2, REACH = 22;
 
@@ -2889,8 +2891,8 @@ $('inv').addEventListener('click', (e) => {
 });
 
 // ---------------------------------------------------------------- pointer lock & input
-let locked = false, invOpen = false, touchPlaying = false;
-const isActive = () => locked || touchPlaying;
+let locked = false, invOpen = false, touchPlaying = false; freeMouse = false;
+const isActive = () => locked || touchPlaying || freeMouse;
 const menu = $('menu'), inv = $('inv'), cross = $('crosshair');
 function setHud() { cross.classList.toggle('hidden', !isActive()); document.body.classList.toggle('playing', isActive()); }
 function lock() { initAudio(); const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); }
@@ -2905,14 +2907,15 @@ function startTouch() {
   const el = document.documentElement;
   if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
 }
-function pauseTouch() { touchPlaying = false; resetTouchInput(); menu.classList.remove('hidden'); setHud(); save(); }
-function openInv() { refreshBlueprints(); setTimeout(refreshCraft, 0); setTimeout(refreshMyPieces, 0); invOpen = true; touchPlaying = false; resetTouchInput(); setHud(); buildInventory(); inv.classList.remove('hidden'); menu.classList.add('hidden'); if (locked) document.exitPointerLock(); }
+function pauseTouch() { touchPlaying = false; freeMouse = false; resetTouchInput(); menu.classList.remove('hidden'); setHud(); save(); }
+function openInv() { refreshBlueprints(); setTimeout(refreshCraft, 0); setTimeout(refreshMyPieces, 0); invOpen = true; touchPlaying = false; freeMouse = false; resetTouchInput(); setHud(); buildInventory(); inv.classList.remove('hidden'); menu.classList.add('hidden'); if (locked) document.exitPointerLock(); }
 function closeInv() { invOpen = false; inv.classList.add('hidden'); play(); }
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
+  if (locked) freeMouse = false;
   setHud();
   if (locked) { menu.classList.add('hidden'); inv.classList.add('hidden'); invOpen = false; }
-  else { for (const k in keys) keys[k] = false; if (photoMode && !touchMode) setPhoto(false); if (!invOpen && !charOpen && !gOpen && !textOpen && !mapOpen && !talkOpen && !decoOpen && !designOpen && !mpOpen && !achOpen) { menu.classList.remove('hidden'); save(); } }
+  else { for (const k in keys) keys[k] = false; if (freeMouse) { setHud(); return; } if (photoMode && !touchMode) setPhoto(false); if (!invOpen && !charOpen && !gOpen && !textOpen && !mapOpen && !talkOpen && !decoOpen && !designOpen && !mpOpen && !achOpen) { menu.classList.remove('hidden'); save(); } }
 });
 $('playBtn').onclick = () => { if (!charSaved) openChar(true); else play(); };
 $('invClose').onclick = closeInv; $('mirrorBtn').onclick = () => toggleMirror();
@@ -2927,6 +2930,7 @@ document.addEventListener('mousedown', (e) => {
   if (!locked || car) return;
   if (e.button === 0) startRepeat(); else if (e.button === 2) removeAction(); else if (e.button === 1) { e.preventDefault(); pickAction(); }
 });
+document.addEventListener('keyup', (e) => { if (e.code === 'AltLeft' || e.code === 'AltRight') e.preventDefault(); });
 document.addEventListener('mouseup', (e) => { if (e.button === 0) stopRepeat(); });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('wheel', (e) => {
@@ -2955,6 +2959,13 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Escape' && invOpen) { closeInv(); return; }
   if (e.code === 'Escape' && touchPlaying) { pauseTouch(); return; }
+  if (e.code === 'Escape' && freeMouse) { freeMouse = false; for (const k in keys) keys[k] = false; menu.classList.remove('hidden'); setHud(); save(); return; }
+  if ((e.code === 'AltLeft' || e.code === 'AltRight') && !touchMode && !e.repeat && (locked || freeMouse)) {
+    e.preventDefault();
+    if (locked) { freeMouse = true; for (const k in keys) keys[k] = false; stopRepeat(); document.exitPointerLock(); toast('🖱 Mouse free · click the game (or press Alt) to look around again'); }
+    else lock();
+    return;
+  }
   if (!isActive()) return;
   keys[e.code] = true;
   if (e.code === 'Space') e.preventDefault();
@@ -3278,7 +3289,7 @@ $('charRandom').onclick = () => {
 };
 function openChar(fromGame) {
   initAudio();
-  charOpen = true; charReturn = fromGame; charFirst = !charSaved; touchPlaying = false; invOpen = false; resetTouchInput(); setHud();
+  charOpen = true; charReturn = fromGame; charFirst = !charSaved; touchPlaying = false; freeMouse = false; invOpen = false; resetTouchInput(); setHud();
   menu.classList.add('hidden'); inv.classList.add('hidden'); $('charUI').classList.remove('hidden');
   if (locked) document.exitPointerLock();
   buildCharUI(); requestAnimationFrame(ensurePreview);
@@ -4399,7 +4410,7 @@ tapBtn('gRotBtn', () => { gRot = (gRot + 1) % 4; gReaim(); });
 function openGarage(fromGame) {
   if (car) { toast('Get out of the car first'); return; }
   initAudio();
-  gOpen = true; gReturn = fromGame; touchPlaying = false; invOpen = false; resetTouchInput(); stopRepeat(); setHud();
+  gOpen = true; gReturn = fromGame; touchPlaying = false; freeMouse = false; invOpen = false; resetTouchInput(); stopRepeat(); setHud();
   menu.classList.add('hidden'); inv.classList.add('hidden'); $('garage').classList.remove('hidden');
   $('carUI').classList.add('hidden');
   if (locked) document.exitPointerLock();
@@ -4491,7 +4502,7 @@ async function shareCode(obj, what) {
 let textOpen = false, textCb = null;
 function askText(title, value, cb) {
   textOpen = true; textCb = cb; resetTouchInput(); stopRepeat();
-  touchPlaying = false; setHud();
+  touchPlaying = false; freeMouse = false; setHud();
   $('textTitle').textContent = title; $('textInput').value = value || '';
   $('textUI').classList.remove('hidden'); menu.classList.add('hidden');
   if (locked) document.exitPointerLock();
@@ -4707,7 +4718,7 @@ let mapOpen = false, mapZoom = 8, mapPick = null;
 let marks = [];
 const MAP_BIOME = { grass: '#6dbb4f', forest: '#3d8b3a', desert: '#e2c47f', snow: '#f1f5f8', lake: '#e6d59a' };
 function openMap() {
-  mapOpen = true; tutEvent('map'); resetTouchInput(); stopRepeat(); touchPlaying = false; setHud();
+  mapOpen = true; tutEvent('map'); resetTouchInput(); stopRepeat(); touchPlaying = false; freeMouse = false; setHud();
   $('mapUI').classList.remove('hidden'); menu.classList.add('hidden');
   if (locked) document.exitPointerLock();
   mapPick = null; requestAnimationFrame(drawMap); refreshMarks();
@@ -4817,7 +4828,7 @@ function updateTutorial() {
   while (tut.step < TUT_STEPS.length && TUT_STEPS[tut.step][2](tut)) { tut.step++; tut.x = player.x; tut.z = player.z; tut.yaw = player.yaw; if (tut.step < TUT_STEPS.length) brickSound('place', null); }
   if (tut.step >= TUT_STEPS.length) { endTutorial(true); return; }
   const [title, text] = TUT_STEPS[tut.step];
-  $('tutText').innerHTML = `<b>🎓 ${tut.step + 1}/${TUT_STEPS.length} · ${title}</b><br>${text}`;
+  $('tutText').innerHTML = `<b>🎓 ${tut.step + 1}/${TUT_STEPS.length} · ${title}</b><br>${text}` + (touchMode ? '' : '<br><small style="opacity:.75">Press Alt to use the mouse on buttons</small>');
 }
 $('tutSkip').onclick = () => endTutorial(false);
 $('tutBtn').onclick = () => { startTutorial(); play(); };
@@ -5109,7 +5120,7 @@ function talk() {
   const lift = liftUnder(); if (lift) { useLift(lift); return; }
   const door = useTarget(); if (door) { if (door.p.use === 'designer') openDesigner(null); else if (door.p.use === 'lift') useLift(door); else toggleOpen(door); return; }
   if (!nearVillager) return;
-  talkWho = nearVillager; talkOpen = true; resetTouchInput(); stopRepeat(); touchPlaying = false; setHud();
+  talkWho = nearVillager; talkOpen = true; resetTouchInput(); stopRepeat(); touchPlaying = false; freeMouse = false; setHud();
   if (locked) document.exitPointerLock();
   $('talkUI').classList.remove('hidden'); menu.classList.add('hidden'); renderTalk();
 }
@@ -5821,7 +5832,7 @@ function drawDeco(g, W, H, d) {
 let decoOpen = false, decoB = null, decoSpec = null;
 function openDeco(b) {
   decoB = b; decoSpec = b.text && b.text.startsWith('DECO:') ? parseDeco(b.text) : { p: b.p.id.startsWith('billboard') ? 'plain' : 'tiles', a: b.c, b: cid('White'), t: '' };
-  decoOpen = true; resetTouchInput(); stopRepeat(); touchPlaying = false; setHud(); if (locked) document.exitPointerLock();
+  decoOpen = true; resetTouchInput(); stopRepeat(); touchPlaying = false; freeMouse = false; setHud(); if (locked) document.exitPointerLock();
   const cols = COLORS.map((c, i) => [c, i]).filter(([c]) => !c.t);
   $('decoPats').innerHTML = DECO_PATS.map(([k, n]) => `<button data-dp="${k}">${n}</button>`).join('');
   $('decoC1').innerHTML = cols.map(([c, i]) => `<div class="color" data-d1="${i}" title="${c.n}" style="background-color:${c.h}"></div>`).join('');
@@ -5882,7 +5893,7 @@ function updateGamepad(dt) {
   const lx = dz(gp.axes[0] || 0), ly = dz(gp.axes[1] || 0), rx = dz(gp.axes[2] || 0), ry = dz(gp.axes[3] || 0);
   const overlay = invOpen || charOpen || gOpen || mapOpen || textOpen || talkOpen || decoOpen || designOpen || mpOpen || achOpen;
   // START: play / pause.  Buttons on the standard layout: 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 LT, 7 RT, 8 Back, 9 Start, 12-15 D-pad
-  if (down(9)) { if (isActive()) { if (touchMode) pauseTouch(); else if (locked) document.exitPointerLock(); else { touchPlaying = false; menu.classList.remove('hidden'); setHud(); save(); } } else if (!overlay) { if (!charSaved) openChar(true); else { initAudio(); touchPlaying = true; menu.classList.add('hidden'); inv.classList.add('hidden'); invOpen = false; setHud(); } } }
+  if (down(9)) { if (isActive()) { if (touchMode) pauseTouch(); else if (locked) document.exitPointerLock(); else { touchPlaying = false; freeMouse = false; menu.classList.remove('hidden'); setHud(); save(); } } else if (!overlay) { if (!charSaved) openChar(true); else { initAudio(); touchPlaying = true; menu.classList.add('hidden'); inv.classList.add('hidden'); invOpen = false; setHud(); } } }
   if (overlay) { if (down(1) || down(9)) { if (invOpen) closeInv(); else if (mapOpen) closeMap(); else if (talkOpen) closeTalk(); else if (decoOpen) closeDeco(false); else if (designOpen) closeDesigner(); } padPrev = B; return; }
   if (!isActive()) { if (down(0) && !menu.classList.contains('hidden')) $('playBtn').click(); padPrev = B; return; }
   if (!padHint) { padHint = true; toast('🎮 Left stick move · Right stick look · RT place · LT remove · A jump/up · B down · X rotate · Y bricks'); }
@@ -5946,7 +5957,7 @@ const DEF_DESIGN = () => ({ id: 'cp_' + Date.now().toString(36) + Math.floor(Mat
 function openDesigner(cp) {
   dz = { cp: cp ? JSON.parse(JSON.stringify(cp)) : DEF_DESIGN(), layer: 0, color: colorIdx, tool: 'paint', editing: !!cp };
   if (!cp) for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) for (let k = 0; k < 3; k++) dz.cp.cells.push([i, j, k, colorIdx]);
-  designOpen = true; resetTouchInput(); stopRepeat(); touchPlaying = false; setHud(); if (locked) document.exitPointerLock();
+  designOpen = true; resetTouchInput(); stopRepeat(); touchPlaying = false; freeMouse = false; setHud(); if (locked) document.exitPointerLock();
   $('designUI').classList.remove('hidden'); menu.classList.add('hidden');
   $('dzName').value = dz.cp.name; $('dzW').value = dz.cp.W; $('dzD').value = dz.cp.D; $('dzStuds').checked = dz.cp.studs !== false; $('dzAnim').value = dz.cp.anim || '';
   $('dzColors').innerHTML = COLORS.map((c, i) => `<div class="color${c.t ? ' glass' : ''}" data-dzc="${i}" title="${c.n}" style="background-color:${c.h}"></div>`).join('');
@@ -6270,7 +6281,7 @@ function openChat() { if (!mp.role) return; askText('Say something', '', (v) => 
 // ---- the multiplayer screen
 let mpOpen = false;
 function openMp() {
-  mpOpen = true; resetTouchInput(); stopRepeat(); touchPlaying = false; setHud(); if (locked) document.exitPointerLock();
+  mpOpen = true; resetTouchInput(); stopRepeat(); touchPlaying = false; freeMouse = false; setHud(); if (locked) document.exitPointerLock();
   $('mpUI').classList.remove('hidden'); menu.classList.add('hidden'); $('mpName').value = mp.name; refreshMpUI();
 }
 function closeMp() { mpOpen = false; $('mpUI').classList.add('hidden'); play(); }
@@ -6401,7 +6412,7 @@ function updateCityRace() {
 // ---- the achievements screen
 let achOpen = false;
 function openAch() {
-  achOpen = true; resetTouchInput(); stopRepeat(); touchPlaying = false; setHud(); if (locked) document.exitPointerLock();
+  achOpen = true; resetTouchInput(); stopRepeat(); touchPlaying = false; freeMouse = false; setHud(); if (locked) document.exitPointerLock();
   $('achUI').classList.remove('hidden'); menu.classList.add('hidden'); renderAch();
 }
 function closeAch() { achOpen = false; $('achUI').classList.add('hidden'); play(); }
